@@ -1,4 +1,5 @@
 import type { PieceDef, Rules } from '../types';
+import { cellBounds } from './geometry';
 
 /**
  * SHAPE VALIDATION for hackable files.
@@ -106,9 +107,12 @@ export function rulesIssues(value: unknown): Issue[] {
 
 // ---- pieces.js -------------------------------------------------------------
 
-/** Largest piece footprint: an 8×8 box. Keeps rotation, spawn and the preview sane. */
-export const MAX_PIECE_SPAN = 8;
-const MAX_PIECE_CELLS = 16;
+/**
+ * Largest piece footprint: a 16×16 box. Shapes with gaps are fine (`[]  []  []`), as are
+ * pieces wider than the board: those pass validation and get flagged by `fitIssues` instead.
+ */
+export const MAX_PIECE_SPAN = 16;
+const MAX_PIECE_CELLS = 32;
 const MAX_PIECES = 64;
 const PIECE_KEYS = new Set(['name', 'color', 'glow', 'cells']);
 
@@ -171,6 +175,28 @@ export function piecesIssues(value: unknown): Issue[] {
         if (prev !== undefined) issues.push({ path: [i, 'name'], message: `duplicate name "${p.name}" (also [${prev}])` });
         else names.set(p.name, i);
     });
+    return issues;
+}
+
+// ---- cross-file -------------------------------------------------------------
+
+/**
+ * Legal but unworkable: pieces that can never spawn on the current board.
+ * Not validation errors: the save goes through, the piece just never comes up,
+ * and the change is flagged so the daemon can notice.
+ */
+export function fitIssues(pieces: readonly PieceDef[], rules: Rules): Issue[] {
+    const issues: Issue[] = [];
+    let fitting = 0;
+    pieces.forEach((p, i) => {
+        const { width, height } = cellBounds(p.cells);
+        const problems: string[] = [];
+        if (width > rules.cols) problems.push(`${width} wide, board is ${rules.cols}`);
+        if (height > rules.rows) problems.push(`${height} tall, board is ${rules.rows}`);
+        if (problems.length > 0) issues.push({ path: [i], message: `"${p.name}" is ${problems.join('; ')}: it will never spawn` });
+        else fitting++;
+    });
+    if (pieces.length > 0 && fitting === 0) issues.push({ path: [], message: 'no piece fits the board: the next spawn ends the run' });
     return issues;
 }
 

@@ -2,6 +2,7 @@ import type { ActivePiece, CellOffset, GameStatus, PieceDef, Rules, Stats } from
 import { bus } from '../core/events';
 import { memory } from '../core/memory';
 import { Grid } from './grid';
+import { cellBounds } from '../core/geometry';
 import { corruptedCellPosition, createPiece, randomDef, tryRotate } from './piece';
 import { gravityMsForLevel, levelForLines, pointsForLines } from './scoring';
 
@@ -172,15 +173,13 @@ export class Game {
     }
 
     private spawn(): void {
-        const rules = this.rules;
         const piece = this.next ?? this.roll();
         this.next = this.roll();
         this.gravityAccumMs = 0;
 
         if (piece) {
-            // Re-center against the current board width in case rules changed since it was rolled.
-            const width = Math.max(...piece.cells.map(([x]) => x)) + 1;
-            piece.x = Math.floor((rules.cols - width) / 2);
+            // Center on the board actually in play (rules.cols may have changed since the game started).
+            piece.x = Math.floor((this.grid.cols - cellBounds(piece.cells).width) / 2);
             piece.y = 0;
         }
         if (!piece || !this.grid.fits(piece.cells, piece.x, piece.y)) {
@@ -192,9 +191,9 @@ export class Game {
     }
 
     private roll(): ActivePiece | null {
-        const rules = this.rules;
-        const def = randomDef(this.catalog);
-        return def ? createPiece(def, rules.corruptChance, rules.cols) : null;
+        const { cols, rows } = this.grid;
+        const def = randomDef(this.catalog, cols, rows);
+        return def ? createPiece(def, this.rules.corruptChance, cols) : null;
     }
 
     private addScore(points: number): void {

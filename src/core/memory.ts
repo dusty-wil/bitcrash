@@ -1,6 +1,7 @@
 import type { PieceDef, Rules } from '../types';
 import { bus } from './events';
-import { isPieces, isRules, piecesIssues, rulesIssues, ValidationError, type Issue } from './schema';
+import { applyOp, PatchError, type Op, type Path } from './diff';
+import { fitIssues, isPieces, isRules, piecesIssues, rulesIssues, ValidationError, type Issue } from './schema';
 
 /**
  * MEMORY — the single live source of truth for everything hackable.
@@ -69,7 +70,9 @@ export interface FileMeta {
 
 // ---- change records ----------------------------------------------------------
 
-export type ChangeKind = 'write' | 'replace' | 'chmod' | 'chown';
+export type ChangeKind = 'write' | 'insert' | 'delete' | 'replace' | 'chmod' | 'chown';
+
+const KIND: Record<Op['op'], ChangeKind> = { set: 'write', insert: 'insert', delete: 'delete' };
 
 /** One change to memory, as the write log keeps it. `before` / `after` are frozen snapshots. */
 export interface WriteRecord {
@@ -80,13 +83,32 @@ export interface WriteRecord {
     actor: Actor;
     user: string;
     at: Date;
-    /** For write/replace: the value at `path` before and after. For chmod: modes. For chown: "owner:group". */
+    /** Contents: the value at `path` before and after (undefined for an insert's before / a delete's after). chmod: modes. chown: "owner:group". */
     before: unknown;
     after: unknown;
 }
 
 /** A change that was attempted and refused. */
 export type DeniedRecord = Omit<WriteRecord, 'before' | 'after'> & { reason: 'permission' | 'invalid' };
+
+/** Legal but suspicious: the change went through, and it can never work as intended. */
+export interface FlagRecord {
+    file: FileName;
+    actor: Actor;
+    user: string;
+    at: Date;
+    warnings: Issue[];
+}
+
+export interface ApplyResult {
+    records: WriteRecord[];
+    /**
+     * Cross-file warnings this change *introduced* (e.g. a piece that can't fit the board), also emitted as
+     * `memory:flagged`. A problem that already existed isn't repeated, so the daemon counts each offense once.
+     * `memory.warnings()` has the full current list.
+     */
+    warnings: Issue[];
+}
 
 export class PermissionError extends Error {
     constructor(readonly file: FileName) {
@@ -153,31 +175,69 @@ export class Memory {
      * Set one value deep inside a file, e.g. write('rules.js', ['corruptChance'], 0.5, writer).
      * The path's parent must exist. Setting index === length appends to an array.
      */
-    write<K extends FileName>(name: K, path: (string | number)[], value: unknown, by: Writer): void {
-        if (path.length === 0) {
-            this.replace(name, value as FileMap[K], by);
-            return;
-        }
-        this.authorizeWrite(name, path, by);
-
-        const next = structuredClone(this.read(name)) as unknown;
-        let parent = next as Record<string | number, unknown>;
-        for (const key of path.slice(0, -1)) {
-            const child = parent[key];
-            if (child === null || typeof child !== 'object') this.reject(name, path, by, `no such path ${path.join('.')}`);
-            parent = child as Record<string | number, unknown>;
-        }
-        const last = path[path.length - 1]!;
-        const before = parent[last];
-        parent[last] = structuredClone(value);
-
-        this.commit(name, next, by, { kind: 'write', path, before, after: value });
+    write<K extends FileName>(name: K, path: Path, value: unknown, by: Writer): ApplyResult {
+        return this.apply(name, [{ op: 'set', path, value }], by);
     }
 
     /** Replace a file's whole contents. */
-    replace<K extends FileName>(name: K, data: FileMap[K], by: Writer): void {
-        this.authorizeWrite(name, [], by);
-        this.commit(name, structuredClone(data), by, { kind: 'replace', path: [], before: this.read(name), after: data });
+    replace<K extends FileName>(name: K, data: FileMap[K], by: Writer): ApplyResult {
+        return this.apply(name, [{ op: 'set', path: [], value: data }], by);
+    }
+
+    /**
+     * Apply a batch of edits atomically. Only the final result is validated, so a batch may pass
+     * through invalid intermediate states (e.g. adding a piece one field at a time). Every op is
+     * logged and emitted as its own `memory:write`, so the daemon sees exactly what changed.
+     */
+    apply<K extends FileName>(name: K, ops: Op[], by: Writer): ApplyResult {
+        if (ops.length === 0) return { records: [], warnings: [] };
+        this.authorizeWrite(name, ops[0]!.path, by);
+        const flaggedBefore = new Set(this.warnings().map(w => w.message));
+
+        let next: unknown = structuredClone(this.read(name));
+        const changes: { op: Op; before: unknown }[] = [];
+        for (const op of ops) {
+            try {
+                const r = applyOp(next, op);
+                next = r.root;
+                changes.push({ op, before: r.before });
+            } catch (err) {
+                if (err instanceof PatchError) this.reject(name, op.path, by, err.message);
+                throw err;
+            }
+        }
+        this.validateOrDeny(name, next, by, ops[0]!.path);
+
+        const entry = this.entry(name);
+        entry.data = deepFreeze(next) as FileMap[K];
+        entry.meta.mtime = new Date();
+        entry.meta.lastWriter = by.actor;
+
+        const records = changes.map(({ op, before }) =>
+            this.record({
+                kind: op.path.length === 0 ? 'replace' : KIND[op.op],
+                file: name,
+                path: op.path,
+                actor: by.actor,
+                user: by.as.user,
+                at: entry.meta.mtime,
+                before: snapshot(before),
+                after: op.op === 'delete' ? undefined : snapshot(op.value),
+            }),
+        );
+        records.forEach(r => bus.emit('memory:write', r));
+
+        const warnings = this.warnings().filter(w => !flaggedBefore.has(w.message));
+        if (warnings.length > 0) {
+            bus.emit('memory:flagged', { file: name, actor: by.actor, user: by.as.user, at: entry.meta.mtime, warnings });
+        }
+        return { records, warnings };
+    }
+
+    /** Cross-file problems that are legal but can't work, e.g. pieces too big for the board. */
+    warnings(): Issue[] {
+        if (!this.has('pieces.js') || !this.has('rules.js')) return [];
+        return fitIssues(this.read('pieces.js'), this.read('rules.js'));
     }
 
     /** Change ownership. Root only, as in Unix. */
@@ -218,7 +278,7 @@ export class Memory {
         return (mode & bit) !== 0;
     }
 
-    private authorizeWrite(name: FileName, path: (string | number)[], by: Writer): void {
+    private authorizeWrite(name: FileName, path: Path, by: Writer): void {
         if (!this.canWrite(name, by.as)) this.deny(name, path, by, 'write');
     }
 
@@ -237,28 +297,14 @@ export class Memory {
         if (issues.length > 0) throw new ValidationError(name, issues);
     }
 
-    /** Validate the candidate, then swap it in. Nothing is touched if validation fails. */
-    private commit(name: FileName, next: unknown, by: Writer, change: Pick<WriteRecord, 'kind' | 'path' | 'before' | 'after'>): void {
+    private validateOrDeny(name: FileName, next: unknown, by: Writer, path: Path): void {
         try {
             this.validate(name, next);
         } catch (err) {
-            bus.emit('memory:denied', { kind: change.kind, file: name, path: change.path, actor: by.actor, user: by.as.user, at: new Date(), reason: 'invalid' });
+            const kind: ChangeKind = path.length === 0 ? 'replace' : 'write';
+            bus.emit('memory:denied', { kind, file: name, path, actor: by.actor, user: by.as.user, at: new Date(), reason: 'invalid' });
             throw err;
         }
-        const entry = this.entry(name);
-        entry.data = deepFreeze(next) as FileMap[FileName];
-        entry.meta.mtime = new Date();
-        entry.meta.lastWriter = by.actor;
-        const record = this.record({
-            ...change,
-            before: snapshot(change.before),
-            after: snapshot(change.after),
-            file: name,
-            actor: by.actor,
-            user: by.as.user,
-            at: entry.meta.mtime,
-        });
-        bus.emit('memory:write', record);
     }
 
     private touchMeta(name: FileName, by: Writer, kind: 'chmod' | 'chown', before: unknown, after: unknown): void {

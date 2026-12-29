@@ -161,3 +161,75 @@ describe('write log', () => {
         expect(mem.log.at(-1)!.after).toBe(((LOG_LIMIT + 9) % 10) / 10);
     });
 });
+
+describe('apply (batched edits)', () => {
+    it('validates only the final state, so a batch may pass through invalid steps', () => {
+        // Deleting every cell then adding new ones: invalid halfway, valid at the end.
+        const ops = [
+            { op: 'set' as const, path: [0, 'cells'], value: [] },
+            { op: 'insert' as const, path: [0, 'cells', 0], value: [0, 0] },
+        ];
+        mem.apply('pieces.js', ops, player);
+        expect(mem.read('pieces.js')[0]!.cells).toEqual([[0, 0]]);
+    });
+
+    it('logs and emits one record per op, with the right kind', () => {
+        const { seen, off } = capture('memory:write');
+        mem.apply('pieces.js', [
+            { op: 'delete', path: [6] },
+            { op: 'set', path: [0, 'color'], value: '#000000' },
+        ], player);
+        off();
+        expect(seen).toMatchObject([
+            { kind: 'delete', path: [6], before: { name: 'L' }, after: undefined },
+            { kind: 'write', path: [0, 'color'], before: '#00ffff', after: '#000000' },
+        ]);
+    });
+
+    it('is all-or-nothing when one op cannot apply', () => {
+        expect(() => mem.apply('pieces.js', [
+            { op: 'set', path: [0, 'color'], value: '#000000' },
+            { op: 'delete', path: [99] },
+        ], player)).toThrow(ValidationError);
+        expect(mem.read('pieces.js')[0]!.color).toBe('#00ffff');
+        expect(mem.log).toHaveLength(0);
+    });
+
+    it('a piece too big for the board saves, but returns a warning and emits memory:flagged', () => {
+        const wide = { name: 'WIDE', color: '#ffffff', glow: '255,255,255', cells: Array.from({ length: 12 }, (_, x) => [x, 0]) };
+        const { seen, off } = capture('memory:flagged' as 'memory:write');
+        const result = mem.write('pieces.js', [DEFAULT_PIECES.length], wide, player);
+        off();
+        expect(mem.read('pieces.js')).toHaveLength(DEFAULT_PIECES.length + 1);
+        expect(result.warnings.map(w => w.message)).toEqual(['"WIDE" is 12 wide, board is 10: it will never spawn']);
+        expect(seen).toMatchObject([{ file: 'pieces.js', actor: 'player' }]);
+    });
+
+    it('an empty batch changes nothing and logs nothing', () => {
+        const before = mem.stat('rules.js').mtime;
+        mem.apply('rules.js', [], player);
+        expect(mem.stat('rules.js').mtime).toBe(before);
+        expect(mem.log).toHaveLength(0);
+    });
+});
+
+describe('red flags', () => {
+    const wide = { name: 'WIDE', color: '#ffffff', glow: '255,255,255', cells: Array.from({ length: 12 }, (_, x) => [x, 0]) };
+
+    it('are reported once, when introduced, not again on every later save', () => {
+        let flags = 0;
+        const off = bus.on('memory:flagged', () => flags++);
+        expect(mem.write('pieces.js', [DEFAULT_PIECES.length], wide, player).warnings).toHaveLength(1);
+        expect(mem.write('rules.js', ['ghostAlpha'], 0.3, player).warnings).toEqual([]);
+        off();
+        expect(flags).toBe(1);
+        expect(mem.warnings()).toHaveLength(1);
+    });
+
+    it('shrinking the board flags pieces from the rules side too', () => {
+        const five = { name: 'FIVE', color: '#ffffff', glow: '255,255,255', cells: Array.from({ length: 5 }, (_, x) => [x, 0]) };
+        expect(mem.write('pieces.js', [DEFAULT_PIECES.length], five, player).warnings).toEqual([]);
+        const result = mem.write('rules.js', ['cols'], 4, player);
+        expect(result.warnings.map(w => w.message)).toEqual(['"FIVE" is 5 wide, board is 4: it will never spawn']);
+    });
+});

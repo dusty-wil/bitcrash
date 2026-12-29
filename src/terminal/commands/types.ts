@@ -1,4 +1,6 @@
 import type { ParsedCommand } from '../parser';
+import type { FileName } from '../../core/memory';
+import type { EditorMode } from '../editor';
 
 /** What a command gets to work with. Commands touch the game only through `memory`, never the engine. */
 export interface CommandContext {
@@ -6,6 +8,8 @@ export interface CommandContext {
     print: (text: string, kind?: LineKind) => void;
     clear: () => void;
     close: () => void;
+    /** Hand the screen to the file editor. The command returns immediately; the editor takes it from there. */
+    edit: (file: FileName, mode: EditorMode) => void;
 }
 
 export type LineKind = 'out' | 'err' | 'echo' | 'sys';

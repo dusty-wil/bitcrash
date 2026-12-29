@@ -119,3 +119,102 @@
     caret-color: $term-green;
     text-shadow: 0 0 u(4) rgba($term-green, 0.4);
 }
+
+// ---- file editor (edit / nano / vi) ------------------------------------------
+// Takes over the console window: the shell's output and prompt hide while it's open.
+
+#hack-console.editing {
+    #console-output,
+    #console-input-line {
+        display: none;
+    }
+}
+
+#console-editor {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    &.hidden {
+        display: none;
+    }
+
+    // vi has no title bar
+    &[data-mode='vi'] #editor-title {
+        display: none;
+    }
+}
+
+// nano's inverted title bar
+#editor-title {
+    white-space: pre;
+    background: rgba($term-green, 0.85);
+    color: $void;
+    padding: 0 u(6);
+    line-height: 1.6;
+    margin-bottom: u(6);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#editor-buffer {
+    flex: 1;
+    min-height: 0;
+    resize: none;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: $term-green;
+    caret-color: $term-green;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.6;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+    text-shadow: 0 0 u(4) rgba($term-green, 0.4);
+    scrollbar-width: thin;
+    scrollbar-color: rgba($cyan, 0.19) transparent;
+
+    &::selection {
+        background: rgba($cyan, 0.3);
+        color: $text;
+    }
+
+    // vi normal mode: the caret turns cyan so you can tell you're not typing
+    &.normal-mode {
+        caret-color: $cyan;
+    }
+}
+
+#editor-status {
+    min-height: 1.6em;
+    line-height: 1.6;
+    border-top: 1px solid rgba($cyan, 0.15);
+    padding-top: u(4);
+    margin-top: u(4);
+    white-space: pre-wrap;
+    word-break: break-word;
+
+    .status-info { color: rgba($term-green, 0.8); }
+    .status-warn { color: $magenta; text-shadow: 0 0 u(6) rgba($magenta, 0.4); }
+    .status-err { color: $magenta; text-shadow: 0 0 u(6) rgba($magenta, 0.4); }
+
+    // vi command line: a blinking block after the typed text
+    &.cursor div::after {
+        content: '█';
+        animation: editor-blink 1s steps(1) infinite;
+    }
+}
+
+#editor-keys {
+    min-height: 1.6em;
+    line-height: 1.6;
+    color: rgba($cyan, 0.85);
+    white-space: pre;
+}
+
+@keyframes editor-blink {
+    50% { opacity: 0; }
+}

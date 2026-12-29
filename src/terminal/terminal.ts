@@ -3,6 +3,8 @@ import { parse } from './parser';
 import { session } from './session';
 import { registry } from './commands';
 import type { LineKind } from './commands/types';
+import { Editor, type EditorMode } from './editor';
+import type { FileName } from '../core/memory';
 
 type CloseReason = 'user' | 'piece-locked' | 'game-over';
 
@@ -16,6 +18,8 @@ export class Terminal {
     private outputEl = byId('console-output');
     private inputEl = byId<HTMLInputElement>('console-input');
     private promptEl = byId('console-prompt');
+    private consoleEl = byId('hack-console');
+    private editor = new Editor();
 
     private history: string[] = [];
     private historyIdx = -1;
@@ -24,11 +28,14 @@ export class Terminal {
     constructor() {
         this.inputEl.addEventListener('keydown', e => this.onKey(e));
         this.overlay.addEventListener('mousedown', e => {
-            if (e.target === this.overlay) this.close('user');
+            // Clicking outside closes the terminal, except mid-edit, where it would throw the buffer away.
+            if (e.target === this.overlay && !this.editor.isOpen) this.close('user');
         });
         // Clicking anywhere in the console window keeps focus on the input line.
-        byId('hack-console').addEventListener('mouseup', () => {
-            if (!window.getSelection()?.toString()) this.inputEl.focus();
+        this.consoleEl.addEventListener('mouseup', () => {
+            if (window.getSelection()?.toString()) return;
+            if (this.editor.isOpen) this.editor.focus();
+            else this.inputEl.focus();
         });
     }
 
@@ -54,6 +61,7 @@ export class Terminal {
 
     close(reason: CloseReason = 'user'): void {
         if (!this._open) return;
+        this.editor.close();
         this._open = false;
         this.inputEl.blur();
         this.overlay.classList.add('hidden');
@@ -63,6 +71,8 @@ export class Terminal {
     /** Cut the connection from outside: print a last line, flash, then close. */
     sever(reason: Exclude<CloseReason, 'user'>): void {
         if (!this._open) return;
+        // An unsaved buffer dies with the connection.
+        this.editor.close();
         this.inputEl.disabled = true;
         this.print('');
         this.print('[ CONNECTION SEVERED ]', 'err');
@@ -101,12 +111,24 @@ export class Terminal {
                     print: (t, k) => this.print(t, k),
                     clear: () => this.outputEl.replaceChildren(),
                     close: () => this.close('user'),
+                    edit: (file, mode) => this.openEditor(file, mode),
                 });
             } catch (err) {
                 this.print(`${cmd.name}: ${err instanceof Error ? err.message : String(err)}`, 'err');
             }
         }
-        if (this._open) this.print('');
+        if (this._open && !this.editor.isOpen) this.print('');
+    }
+
+    private openEditor(file: FileName, mode: EditorMode): void {
+        this.consoleEl.classList.add('editing');
+        this.editor.open(file, mode, report => {
+            this.consoleEl.classList.remove('editing');
+            if (!this._open) return;
+            report.forEach(line => this.print(line, 'err'));
+            if (report.length) this.print('');
+            this.inputEl.focus();
+        });
     }
 
     private onKey(e: KeyboardEvent): void {
