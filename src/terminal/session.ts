@@ -6,7 +6,7 @@ import { PLAYER_USER } from '../core/memory';
  */
 export const session = {
     user: PLAYER_USER as string,
-    host: 'bitcrash',
+    host: 'bitcra.sh',
     cwd: '~',
 
     get prompt(): string {

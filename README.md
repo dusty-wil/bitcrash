@@ -1,4 +1,4 @@
-# BITCRASH.CMD
+# bitcra.sh
 
 Cyberpunk Tetris with an in-game hacking terminal. See `AGENTS.md` for the design and architecture.
 

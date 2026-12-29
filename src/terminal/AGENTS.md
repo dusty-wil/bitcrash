@@ -4,7 +4,7 @@ The in-game shell, the player's second controller. Opens when the player clicks 
 
 - `terminal.ts`: DOM shell: open/close, output lines, history (↑/↓), Escape to close, dispatch to commands. `sever(reason)` cuts the connection from outside (glitched piece locked, game over) with a short glitch-out. While open, it owns the keyboard. Gameplay keys don't reach the game, but **the game keeps running**.
 - `parser.ts`: tokenizes a line into `name`, positional `args` and `flags` (`-al` → `{a, l}`; `--all` → `{all}`; quotes supported).
-- `session.ts`: who the player is (`player@bitcrash`, cwd `~`). The prompt is derived from it, so becoming root later changes it automatically (`#` instead of `$`).
+- `session.ts`: who the player is (`player@bitcra.sh`, cwd `~`). The prompt is derived from it, so becoming root later changes it automatically (`#` instead of `$`).
 - `fs.ts`: **the file fiction.** Turns memory files + metadata into what a Unix user expects: permission strings, `ls -l` columns, timestamps, file text. It's not a filesystem, just the vocabulary of one.
 - `commands/`: one file per command, registered in `commands/index.ts`.
 

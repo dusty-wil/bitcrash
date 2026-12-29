@@ -1,7 +1,7 @@
 {
-  "name": "bitcrash",
+  "name": "bitcra.sh",
   "version": "0.1.0",
-  "description": "BITCRASH.CMD — cyberpunk Tetris with an in-game hacking terminal",
+  "description": "bitcra.sh — cyberpunk Tetris with an in-game hacking terminal",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

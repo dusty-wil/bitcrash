@@ -1,4 +1,4 @@
-# BITCRASH.CMD
+# bitcra.sh
 
 Cyberpunk Tetris where the game's own data is the second playfield. Glitched pieces open a terminal into live game memory. Hack too much and something in the system wakes up and starts hacking back.
 
@@ -29,7 +29,7 @@ Endless levels with **Balatro-style stops between rounds**. During a stop the pl
 
 ## Player identity
 
-The player is logged in as `player@bitcrash`, unprivileged. Game files are owned by `sys`, and their group (`player`) has write access, which is the thing the daemon can take away. `root` is not the player's to start with. `sudo` exists but refuses ("…This incident will be reported."). Escalation (`sudo su -`) is meant to be earned later, and the daemon may hold root over them.
+The player is logged in as `player@bitcra.sh`, unprivileged. Game files are owned by `sys`, and their group (`player`) has write access, which is the thing the daemon can take away. `root` is not the player's to start with. `sudo` exists but refuses ("…This incident will be reported."). Escalation (`sudo su -`) is meant to be earned later, and the daemon may hold root over them.
 
 ## Aesthetic
 
@@ -84,7 +84,7 @@ src/
 
 ### Commands
 
-- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus }` for poking at state.
+- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board }` for poking at state.
 - `npm run build`: typecheck + production build to `dist/`.
 - `npm run typecheck`
 

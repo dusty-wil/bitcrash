@@ -46,7 +46,7 @@ export class Terminal {
         this.inputEl.disabled = false;
         this.inputEl.focus();
 
-        this.print('BITCRASH.CMD HACK TERMINAL v0.1', 'sys');
+        this.print('bitcra.sh hack terminal v0.1', 'sys');
         this.print('connection established - type "help" for commands', 'sys');
         this.print('');
         bus.emit('terminal:opened');
