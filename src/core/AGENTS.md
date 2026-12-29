@@ -38,3 +38,8 @@ Per-file validators that return every issue with a path (`[3].cells[0]: expected
 
 `cellBounds`, `normalizeCells`, `fitsBoard`. Shapes may have gaps and be any size within the schema's 16×16 / 32-cell limits. Lives in `core` because both `schema` and `engine` need it.
 
+## profile.ts: who is playing
+
+The handle typed at `login:` plus a **random** local id (`crypto.randomUUID`), in localStorage under `bitcrash.profile`, with the previous login's time and host for the `Last login` line. Deliberately not derived from device details: that's fingerprinting, it breaks on browser updates, and browsers fight it. Restoring after cleared site data is the session key's job (plan §2.3). Storage that throws or holds garbage is ignored, never fatal.
+
+Handles follow `useradd`'s rules (lowercase, starts with a letter or `_`, ≤16). `root`, `daemon`, `sys`, `nobody` already exist: trying one gets `Login incorrect`. A good thing for the daemon to remember.

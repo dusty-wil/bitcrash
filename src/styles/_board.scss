@@ -134,3 +134,59 @@ button.play-btn {
         }
     }
 }
+
+// ---- transmission: text typed by something on the other end (render/transmission.ts) ----
+
+.transmission {
+    width: u(300);
+    min-height: u(96);
+    font-family: $font-mono;
+    font-size: u(13);
+    line-height: 1.7;
+    color: $term-green;
+    text-align: left;
+    text-shadow: 0 0 u(6) rgba($term-green, 0.45);
+    white-space: pre-wrap;
+    word-break: break-word;
+
+    .tx-line.dim { color: rgba($term-green, 0.55); text-shadow: none; }
+    .tx-line.err { color: $magenta; text-shadow: 0 0 u(6) rgba($magenta, 0.4); }
+
+    .tx-cursor {
+        display: inline-block;
+        margin-left: 1px;
+        animation: tx-blink 1.05s steps(1) infinite;
+    }
+
+    .tx-input {
+        font: inherit;
+        color: inherit;
+        text-shadow: inherit;
+        background: transparent;
+        border: none;
+        outline: none;
+        padding: 0;
+        caret-color: $term-green;
+        min-width: 1ch;
+    }
+}
+
+@keyframes tx-blink {
+    50% { opacity: 0; }
+}
+
+// Start appears only once the login has finished typing.
+button.play-btn.pending {
+    visibility: hidden;
+}
+
+button.play-btn.ready {
+    animation: tx-arrive 0.5s steps(5, end);
+}
+
+@keyframes tx-arrive {
+    0% { opacity: 0; }
+    40% { opacity: 1; }
+    60% { opacity: 0.2; }
+    100% { opacity: 1; }
+}
