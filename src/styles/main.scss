@@ -1,0 +1,7 @@
+// Entry point. Order matters: base, keyframes, then components.
+// Fonts (Orbitron, Share Tech Mono) are loaded by a <link> in index.html — Sass won't put a CSS @import ahead of @use.
+@use 'base';
+@use 'animations';
+@use 'layout';
+@use 'board';
+@use 'terminal';

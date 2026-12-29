@@ -1,0 +1,25 @@
+// BITCRASH palette. Canvas colors live in src/theme.ts and must mirror these.
+
+// Void — backgrounds, darkest to lightest
+$void: #05000a;
+$void-deep: #08000f;
+$void-mid: #0a0015;
+$panel-bg: rgba(10, 0, 20, 0.85);
+$board-bg: rgba(5, 0, 15, 0.9);
+$overlay-bg: rgba(5, 0, 15, 0.92);
+
+// Neon — the three accents that cycle through borders and glitches
+$magenta: #ff0055; // primary accent: values, titles, danger
+$cyan: #00ffff;    // labels, controls, interactive
+$violet: #bf00ff;  // tertiary, cycles in borderGlow
+
+// Terminal
+$term-green: #00ff88;
+
+// Text
+$text: #e0e0e0;
+$text-muted: #aa88cc;
+
+// Fonts
+$font-display: 'Orbitron', sans-serif;
+$font-mono: 'Share Tech Mono', 'Courier New', monospace;

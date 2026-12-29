@@ -1,0 +1,18 @@
+{
+  "name": "bitcrash",
+  "version": "0.1.0",
+  "description": "BITCRASH.CMD — cyberpunk Tetris with an in-game hacking terminal",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "sass": "^1.109.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "private": true,
+  "type": "module"
+}

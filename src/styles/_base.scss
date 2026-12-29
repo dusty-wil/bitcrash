@@ -1,0 +1,31 @@
+@use 'palette' as *;
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: $void;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: $font-mono;
+    color: $text;
+    overflow: hidden;
+}
+
+// CRT scanlines + a slow vertical sweep over the whole screen.
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+        linear-gradient(180deg, transparent 0%, rgba(255, 0, 100, 0.03) 50%, transparent 100%),
+        repeating-linear-gradient(0deg, transparent, transparent 2px, rgba($cyan, 0.015) 2px, rgba($cyan, 0.015) 4px);
+    pointer-events: none;
+    z-index: 100;
+    animation: scanline 8s linear infinite;
+}

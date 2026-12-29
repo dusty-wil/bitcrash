@@ -1,0 +1,58 @@
+import './styles/main.scss';
+
+import { bus } from './core/events';
+import { memory } from './core/memory';
+import { DEFAULT_PIECES } from './data/pieces';
+import { DEFAULT_RULES } from './data/rules';
+import { Game } from './engine/game';
+import { bindInput } from './engine/input';
+import { BoardRenderer } from './render/board-renderer';
+import { NextRenderer } from './render/next-renderer';
+import { bindHud } from './render/hud';
+import { Terminal } from './terminal/terminal';
+
+/**
+ * Composition root. The only file that knows every module exists.
+ * Seeds memory, builds the pieces, wires them together, runs the frame loop.
+ */
+
+memory.define('pieces.js', DEFAULT_PIECES);
+memory.define('rules.js', DEFAULT_RULES);
+
+const game = new Game();
+const terminal = new Terminal();
+const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCanvasElement, game);
+const next = new NextRenderer(document.getElementById('next-canvas') as HTMLCanvasElement, game);
+
+bindHud({ onStart: () => game.start() });
+bindInput(game, { isCaptured: () => terminal.isOpen });
+
+// Clicking the live glitched cell jacks into the terminal.
+board.canvas.addEventListener('click', e => {
+    if (terminal.isOpen) return;
+    const [x, y] = board.cellAt(e);
+    if (game.isLiveGlitchAt(x, y)) terminal.open();
+});
+
+// The connection only lasts as long as the glitched piece is falling.
+bus.on('piece:locked', ({ wasCorrupted }) => {
+    if (wasCorrupted) terminal.sever('piece-locked');
+});
+bus.on('game:over', () => terminal.sever('game-over'));
+
+// One frame loop drives gravity and drawing.
+let last = performance.now();
+function frame(now: number): void {
+    const dt = Math.min(now - last, 250); // clamp so a backgrounded tab doesn't drop a piece 50 rows
+    last = now;
+    game.update(dt);
+    board.render();
+    next.render();
+    requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+if (import.meta.env.DEV) {
+    // Dev-only handle for poking at state from the browser console.
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus } });
+}

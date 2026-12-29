@@ -1,0 +1,196 @@
+import type { ActivePiece, GameStatus, PieceDef, Rules, Stats } from '../types';
+import { bus } from '../core/events';
+import { memory } from '../core/memory';
+import { Grid } from './grid';
+import { corruptedCellPosition, createPiece, randomDef, tryRotate } from './piece';
+import { gravityMsForLevel, levelForLines, pointsForLines } from './scoring';
+
+/**
+ * Game lifecycle and rules of play. Owns the runtime state (grid, active piece, stats)
+ * and reads hackable state (rules, pieces) live from memory on every use.
+ * Has no DOM access: it emits events and the HUD/renderers react.
+ */
+export class Game {
+    grid: Grid;
+    active: ActivePiece | null = null;
+    next: ActivePiece | null = null;
+    stats: Stats = { score: 0, lines: 0, level: 1 };
+    status: GameStatus = 'idle';
+
+    private gravityAccumMs = 0;
+
+    constructor() {
+        const { cols, rows } = this.rules;
+        this.grid = new Grid(cols, rows);
+    }
+
+    private get rules(): Rules {
+        return memory.read('rules.js');
+    }
+
+    private get catalog(): PieceDef[] {
+        return memory.read('pieces.js');
+    }
+
+    // ---- lifecycle -------------------------------------------------------
+
+    start(): void {
+        const { cols, rows } = this.rules;
+        this.grid = new Grid(cols, rows);
+        this.stats = { score: 0, lines: 0, level: 1 };
+        this.active = null;
+        this.next = null;
+        this.gravityAccumMs = 0;
+        this.setStatus('running');
+        bus.emit('stats:changed', { stats: this.stats });
+        this.spawn();
+    }
+
+    togglePause(): void {
+        if (this.status === 'running') this.setStatus('paused');
+        else if (this.status === 'paused') this.setStatus('running');
+    }
+
+    get isRunning(): boolean {
+        return this.status === 'running';
+    }
+
+    /** Advance gravity. Called every animation frame with elapsed ms. */
+    update(dtMs: number): void {
+        if (!this.isRunning || !this.active) return;
+        this.gravityAccumMs += dtMs;
+        const interval = this.gravityMs();
+        while (this.gravityAccumMs >= interval && this.isRunning) {
+            this.gravityAccumMs -= interval;
+            this.stepDown();
+        }
+    }
+
+    /** Current ms-per-row. A glitched piece falls slowly: that slowness is the player's terminal time budget. */
+    gravityMs(): number {
+        const rules = this.rules;
+        if (this.active && this.active.corrupted >= 0) return rules.corruptGravityMs;
+        return gravityMsForLevel(rules, this.stats.level);
+    }
+
+    // ---- player actions --------------------------------------------------
+
+    move(dx: number): void {
+        const p = this.active;
+        if (!this.isRunning || !p) return;
+        if (this.grid.fits(p.cells, p.x + dx, p.y)) p.x += dx;
+    }
+
+    rotate(): void {
+        if (!this.isRunning || !this.active) return;
+        tryRotate(this.active, this.grid);
+    }
+
+    softDrop(): void {
+        const p = this.active;
+        if (!this.isRunning || !p) return;
+        if (this.grid.fits(p.cells, p.x, p.y + 1)) {
+            p.y++;
+            this.addScore(this.rules.softDropPoints);
+            this.gravityAccumMs = 0;
+        }
+    }
+
+    hardDrop(): void {
+        const p = this.active;
+        if (!this.isRunning || !p) return;
+        const landing = this.grid.dropY(p);
+        this.addScore((landing - p.y) * this.rules.hardDropPoints);
+        p.y = landing;
+        this.lockActive();
+    }
+
+    // ---- queries ---------------------------------------------------------
+
+    /** Is (x, y) the live glitched cell of the falling piece? Locked (spent) glitches don't count. */
+    isLiveGlitchAt(x: number, y: number): boolean {
+        if (!this.isRunning || !this.active) return false;
+        const pos = corruptedCellPosition(this.active);
+        return pos !== null && pos[0] === x && pos[1] === y;
+    }
+
+    ghostY(): number | null {
+        return this.active ? this.grid.dropY(this.active) : null;
+    }
+
+    // ---- internals -------------------------------------------------------
+
+    private stepDown(): void {
+        const p = this.active;
+        if (!p) return;
+        if (this.grid.fits(p.cells, p.x, p.y + 1)) p.y++;
+        else this.lockActive();
+    }
+
+    private lockActive(): void {
+        const p = this.active;
+        if (!p) return;
+        const wasCorrupted = p.corrupted >= 0;
+        this.grid.lock(p);
+        this.active = null;
+
+        const cleared = this.grid.clearFullRows();
+        if (cleared > 0) this.applyClear(cleared);
+
+        bus.emit('piece:locked', { wasCorrupted, linesCleared: cleared });
+        this.spawn();
+    }
+
+    private applyClear(cleared: number): void {
+        const rules = this.rules;
+        const prevLevel = this.stats.level;
+        this.stats.lines += cleared;
+        this.stats.score += pointsForLines(rules, cleared, this.stats.level);
+        this.stats.level = levelForLines(rules, this.stats.lines);
+        bus.emit('stats:changed', { stats: this.stats });
+        if (this.stats.level !== prevLevel) bus.emit('level:changed', { level: this.stats.level });
+    }
+
+    private spawn(): void {
+        const rules = this.rules;
+        const piece = this.next ?? this.roll();
+        this.next = this.roll();
+        this.gravityAccumMs = 0;
+
+        if (piece) {
+            // Re-center against the current board width in case rules changed since it was rolled.
+            const width = Math.max(...piece.cells.map(([x]) => x)) + 1;
+            piece.x = Math.floor((rules.cols - width) / 2);
+            piece.y = 0;
+        }
+        if (!piece || !this.grid.fits(piece.cells, piece.x, piece.y)) {
+            this.gameOver();
+            return;
+        }
+        this.active = piece;
+        bus.emit('piece:spawned', { corrupted: piece.corrupted >= 0 });
+    }
+
+    private roll(): ActivePiece | null {
+        const rules = this.rules;
+        const def = randomDef(this.catalog);
+        return def ? createPiece(def, rules.corruptChance, rules.cols) : null;
+    }
+
+    private addScore(points: number): void {
+        if (points === 0) return;
+        this.stats.score += points;
+        bus.emit('stats:changed', { stats: this.stats });
+    }
+
+    private gameOver(): void {
+        this.active = null;
+        this.setStatus('over');
+        bus.emit('game:over', { stats: { ...this.stats } });
+    }
+
+    private setStatus(status: GameStatus): void {
+        this.status = status;
+        bus.emit('game:status', { status });
+    }
+}

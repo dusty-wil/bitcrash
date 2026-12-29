@@ -1,0 +1,17 @@
+# engine/
+
+The rules of play. **No DOM, no canvas, no terminal.** The engine changes state and emits events; everything visible reacts to those events.
+
+- `game.ts`: `Game` owns runtime state (grid, active and next piece, stats, status) and the lifecycle (start / pause / over). Gravity uses an accumulator driven by `update(dtMs)` from the frame loop in `main.ts`. There are no timers to reset when speed changes.
+- `grid.ts`: `Grid`: settled cells, collision (`fits`), landing row (`dropY`), `lock`, `clearFullRows`.
+- `piece.ts`: pure functions: spawn a piece from a def, random pick, rotation with simple wall kicks, glitch-cell position.
+- `scoring.ts`: pure functions: line points, level from lines, gravity for level.
+- `input.ts`: keyboard → `Game` methods. The only place key bindings live. Ignores input while the terminal has the keyboard.
+
+## Behavior worth knowing
+
+- **Glitched pieces.** A spawned piece has a `corruptChance` of carrying one glitched cell (`corrupted` index into `cells`). While it's falling, gravity is `corruptGravityMs` (slow): that's the player's terminal time budget. Only the *falling* glitched cell is clickable (`isLiveGlitchAt`).
+- **On lock**, the glitched cell becomes `spent`: inert, drawn as a scar, no longer clickable. `piece:locked` carries `wasCorrupted`, and `main.ts` uses it to sever the terminal.
+- Active pieces copy their color/glow at spawn, so deleting or editing a piece type mid-fall can't break the falling piece.
+- An empty piece catalog ends the game rather than crashing. That's reachable once players can edit `pieces.js`; treat it as a design hook (a "segfault" ending?), not a bug.
+- `cols`/`rows` are read when a game starts. Changing them mid-game isn't supported yet: the grid would need resizing.

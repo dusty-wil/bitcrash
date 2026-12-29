@@ -1,0 +1,24 @@
+# daemon/  (planned, nothing here yet)
+
+The adversary. A background process that's always been running and only starts paying attention when the player meddles.
+
+## What it is
+
+- Not a character with a backstory, but a process that responds to stimulus. Colder than a villain for that reason. It never names itself; at most, the player finds `daemon` as an owner in `ls -al`.
+- Its voice, when it has one, is SHODAN's: cold, certain, slightly above the player, never panicked even when it's losing. One-way only. The player can't reply.
+
+## How it should work (intended design)
+
+- **Awareness, not difficulty.** A hidden `awareness` value rises with player meddling and slowly decays when they lay low. It does *not* rise on its own over time. Its behavior is a read on that number.
+- **Inputs:** subscribe to `memory:write` where `actor === 'player'`, `memory:denied`, terminal opens, and suspicious commands (`sudo` is the obvious one: "This incident will be reported" should come true).
+- **Outputs:** the same memory gateway the player uses, as actor `'daemon'`: `write`, `replace`, `chmod`, `chown`. Never reach around memory. Its edits have to leave evidence in the metadata.
+- **Timing:** acts mostly during Balatro-style between-round stops (its turn), sometimes mid-round once it's fully awake.
+
+## Escalation ladder (rough)
+
+1. **Asleep:** nothing.
+2. **Stirring:** mtimes change on files the player didn't touch; sizes drift. Could pass for a bug.
+3. **Watching:** ownership and permissions change (`chown daemon`, group write removed → `Permission denied`). The first comment appears at the top of a file the player just edited, in a different comment style than the player's (`/* */` rather than `//`): `/* STOP. */`
+4. **Hunting:** reverts or corrupts player edits, injects hostile or absurd pieces into `pieces.js`, tightens gravity, locks commands. Messages reference what the player specifically did.
+
+Open questions: how the player counterattacks; whether there's a win state or it's pure escalation; what leaving file comments means for `memory` (probably an annotations field rendered by `fs.fileText`).

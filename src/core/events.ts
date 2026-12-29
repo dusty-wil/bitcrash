@@ -1,0 +1,39 @@
+import type { Stats, GameStatus } from '../types';
+import type { WriteRecord } from './memory';
+
+/** Every cross-module event, with its payload. Add new events here first. */
+export interface EventMap {
+    'game:status': { status: GameStatus };
+    'game:over': { stats: Stats };
+    'stats:changed': { stats: Stats };
+    'level:changed': { level: number };
+    'piece:spawned': { corrupted: boolean };
+    'piece:locked': { wasCorrupted: boolean; linesCleared: number };
+    'terminal:opened': void;
+    'terminal:closed': { reason: 'user' | 'piece-locked' | 'game-over' };
+    'memory:write': WriteRecord;
+    'memory:denied': WriteRecord;
+}
+
+type Handler<T> = (payload: T) => void;
+
+/** Tiny typed pub/sub. Modules talk through this instead of reaching into each other. */
+export class EventBus<M extends object> {
+    private handlers = new Map<keyof M, Set<Handler<never>>>();
+
+    on<K extends keyof M>(event: K, handler: Handler<M[K]>): () => void {
+        let set = this.handlers.get(event);
+        if (!set) {
+            set = new Set();
+            this.handlers.set(event, set);
+        }
+        set.add(handler as Handler<never>);
+        return () => set.delete(handler as Handler<never>);
+    }
+
+    emit<K extends keyof M>(event: K, ...payload: M[K] extends void ? [] : [M[K]]): void {
+        this.handlers.get(event)?.forEach(h => (h as Handler<M[K] | undefined>)(payload[0]));
+    }
+}
+
+export const bus = new EventBus<EventMap>();

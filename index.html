@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BITCRASH.CMD</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap">
+</head>
+<body>
+
+    <div class="game-wrapper">
+        <div class="side-panel">
+            <div class="panel-box">
+                <h3>Score</h3>
+                <div class="value" id="score">0</div>
+            </div>
+            <div class="panel-box">
+                <h3>Level</h3>
+                <div class="value" id="level">1</div>
+            </div>
+            <div class="panel-box">
+                <h3>Lines</h3>
+                <div class="value" id="lines">0</div>
+            </div>
+            <div class="controls-info">
+                <span>← →</span> Move<br>
+                <span>↑</span> Rotate<br>
+                <span>↓</span> Soft Drop<br>
+                <span>Space</span> Hard Drop<br>
+                <span>P</span> Pause
+            </div>
+        </div>
+
+        <div class="board-container">
+            <canvas id="game-canvas"></canvas>
+
+            <div class="overlay" id="start-overlay">
+                <h1>BITCRASH.cmd</h1>
+                <div class="subtitle">// corrupted grid protocol //</div>
+                <p>Stack blocks. Clear lines. Survive.</p>
+                <button class="play-btn" id="start-btn">Jack In</button>
+            </div>
+
+            <div class="overlay hidden" id="gameover-overlay">
+                <h2>SYSTEM COMPROMISED</h2>
+                <div class="final-score" id="final-score"></div>
+                <button class="play-btn" id="restart-btn">Reboot</button>
+            </div>
+
+            <div class="overlay hidden" id="pause-overlay">
+                <h2>Frozen</h2>
+                <p>Press P to resume uplink</p>
+            </div>
+        </div>
+
+        <div class="side-panel">
+            <div class="panel-box">
+                <h3>Next</h3>
+                <canvas id="next-canvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div id="hack-overlay" class="hidden">
+        <div id="hack-console">
+            <div id="console-header">[ BITCRASH TERMINAL ]</div>
+            <div id="console-output"></div>
+            <div id="console-input-line">
+                <span id="console-prompt"></span>
+                <input type="text" id="console-input" autocomplete="off" spellcheck="false" />
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
