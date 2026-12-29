@@ -6,13 +6,24 @@ Infrastructure every other area depends on. Nothing in here knows about Tetris.
 
 The heart of the hacking mechanic. Holds every "file" the player can see in the terminal (`pieces.js`, `rules.js`), each with Unix-style metadata: `owner`, `group`, `mode`, `mtime`, plus a hidden `lastWriter`.
 
-- **Read live.** `memory.read('rules.js').corruptChance` at the moment you need it. Don't cache.
-- **Write through the gateway.** `write(file, path, value, actor)`, `replace`, `chmod`, `chown`. Each one updates metadata and emits `memory:write`. A permission failure emits `memory:denied` and throws `PermissionError`.
-- **Actors:** `player` (permission-checked against owner/group/mode), `daemon` and `sys` (privileged). The daemon's whole toolkit is these same functions.
+- **Read live.** `memory.read('rules.js').corruptChance` at the moment you need it. Don't cache. What `read` returns is deep-frozen: mutating it throws.
+- **Write through the gateway.** `write(file, path, value, by)`, `replace(file, data, by)`, `chmod(file, mode, by)`, `chown(file, owner, group, by)`. `by` is a `Writer`:
+  - `actor`: whose intent (`player` / `daemon` / `sys`). Telemetry only: it's what the daemon watches.
+  - `as`: a `Credential` `{ user, groups }`. Permissions are checked against this, Unix-style: root passes, else owner bits, else group bits, else other bits.
+  - They're separate so a player who becomes root is still the *player* to the daemon.
+  - Ready-made: `SYS` (system, as root), `DAEMON` (daemon, as root). The terminal uses `session.writer`.
+- **Validate, then commit.** Every content change is checked against `schema.ts` on a copy. If it fails, nothing changes: a `ValidationError` lists every issue with its path, and `memory:denied` fires with `reason: 'invalid'`. Permission failures throw `PermissionError` with `reason: 'permission'`.
+- **Unix rules for metadata:** only root may `chown`; the owner or root may `chmod`.
+- **Events:** `memory:write` (contents), `memory:meta` (chmod/chown), `memory:denied` (refused, nothing changed).
+- **Write log:** `memory.log` holds the last `LOG_LIMIT` (500) changes of every kind, with frozen `before`/`after` snapshots. The daemon, undo and persistence read from it.
 - `ls -al` shows owner/group/mode/mtime. `lastWriter` is deliberately *not* shown. The player has to infer tampering from what Unix would actually show them.
 - Default file ownership: owner `sys`, group `player`, mode `0o664`. The player can write through the group bit, which is exactly what the daemon can revoke (`chmod 0o644`) or reassign (`chown`).
 
-To add a file: add it to `FileMap`, give it a default in `data/`, `memory.define` it in `main.ts`.
+To add a file: add it to `FileMap`, write its validator in `schema.ts` and register it in `SCHEMAS`, give it a default in `data/`, and `memory.define` it in `main.ts`.
+
+## schema.ts: shape validation
+
+Per-file validators that return every issue with a path (`[3].cells[0]: expected [x, y] with integers 0-7, got [9,0]`). This layer is about **not crashing**: types, required fields, unknown keys (typo protection), non-empty pieces, and ranges outside which the program misbehaves (gravity under a frame, a 0px block). It is **not** where gameplay balance goes. "Is 99999ms gravity allowed?" is a design decision for a separate layer. `RULE_SPECS` is typed against `Rules`, so a new rule without a spec doesn't compile.
 
 ## events.ts: typed pub/sub
 

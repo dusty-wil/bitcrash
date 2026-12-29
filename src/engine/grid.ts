@@ -16,6 +16,9 @@ export class Grid {
 
     /** True if `cells` placed at (offX, offY) is inside the walls/floor and overlaps nothing. Rows above the top are allowed. */
     fits(cells: CellOffset[], offX: number, offY: number): boolean {
+        // An empty piece "fits" everywhere, which makes dropY loop forever. Validation rejects
+        // empty pieces; this is the backstop so nothing typed in the terminal can hang the tab.
+        if (cells.length === 0) return false;
         return cells.every(([cx, cy]) => {
             const x = cx + offX;
             const y = cy + offY;
@@ -27,7 +30,9 @@ export class Grid {
     /** Lowest y the piece can fall to from where it is. */
     dropY(piece: ActivePiece): number {
         let y = piece.y;
-        while (this.fits(piece.cells, piece.x, y + 1)) y++;
+        // A piece can never fall further than the board is tall; the cap is a backstop, not a rule.
+        const limit = Math.max(0, this.rows - piece.y);
+        for (let i = 0; i < limit && this.fits(piece.cells, piece.x, y + 1); i++) y++;
         return y;
     }
 

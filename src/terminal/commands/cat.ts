@@ -1,6 +1,7 @@
 import type { Command } from './types';
 import { memory } from '../../core/memory';
 import { fileText } from '../fs';
+import { session } from '../session';
 
 export const cat: Command = {
     name: 'cat',
@@ -13,7 +14,7 @@ export const cat: Command = {
         }
         for (const name of cmd.args) {
             if (!memory.has(name)) print(`cat: ${name}: No such file or directory`, 'err');
-            else if (!memory.playerCanRead(name)) print(`cat: ${name}: Permission denied`, 'err');
+            else if (!memory.canRead(name, session.credential)) print(`cat: ${name}: Permission denied`, 'err');
             else fileText(name).split('\n').forEach(line => print(line));
         }
     },

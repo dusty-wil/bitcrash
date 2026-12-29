@@ -5,6 +5,11 @@ import { Grid } from './grid';
 import { corruptedCellPosition, createPiece, randomDef, tryRotate } from './piece';
 import { gravityMsForLevel, levelForLines, pointsForLines } from './scoring';
 
+/** Gravity can't run faster than this, whatever the rules say. About one frame. */
+export const MIN_GRAVITY_MS = 16;
+/** Most rows gravity may move in one update, so a tiny interval can't spin the frame loop. */
+export const MAX_STEPS_PER_UPDATE = 64;
+
 /**
  * Game lifecycle and rules of play. Owns the runtime state (grid, active piece, stats)
  * and reads hackable state (rules, pieces) live from memory on every use.
@@ -59,8 +64,13 @@ export class Game {
     update(dtMs: number): void {
         if (!this.isRunning || !this.active) return;
         this.gravityAccumMs += dtMs;
-        const interval = this.gravityMs();
-        while (this.gravityAccumMs >= interval && this.isRunning) {
+        let steps = 0;
+        // Re-read the interval each step: locking a glitched piece changes it mid-update.
+        for (let interval = this.safeGravityMs(); this.gravityAccumMs >= interval && this.isRunning; interval = this.safeGravityMs()) {
+            if (++steps > MAX_STEPS_PER_UPDATE) {
+                this.gravityAccumMs = 0;
+                break;
+            }
             this.gravityAccumMs -= interval;
             this.stepDown();
         }
@@ -71,6 +81,12 @@ export class Game {
         const rules = this.rules;
         if (this.active && this.active.corrupted >= 0) return rules.corruptGravityMs;
         return gravityMsForLevel(rules, this.stats.level);
+    }
+
+    /** gravityMs() with a floor and a NaN guard. Validation should make this redundant; it's the backstop. */
+    private safeGravityMs(): number {
+        const ms = this.gravityMs();
+        return Number.isFinite(ms) ? Math.max(MIN_GRAVITY_MS, ms) : MIN_GRAVITY_MS;
     }
 
     // ---- player actions --------------------------------------------------

@@ -11,7 +11,8 @@ The adversary. A background process that's always been running and only starts p
 
 - **Awareness, not difficulty.** A hidden `awareness` value rises with player meddling and slowly decays when they lay low. It does *not* rise on its own over time. Its behavior is a read on that number.
 - **Inputs:** subscribe to `memory:write` where `actor === 'player'`, `memory:denied`, terminal opens, and suspicious commands (`sudo` is the obvious one: "This incident will be reported" should come true).
-- **Outputs:** the same memory gateway the player uses, as actor `'daemon'`: `write`, `replace`, `chmod`, `chown`. Never reach around memory. Its edits have to leave evidence in the metadata.
+- **Inputs also:** `memory:meta` (chmod/chown) and `memory.log`, the last 500 changes with frozen before/after values. This is how it "knows what you did".
+- **Outputs:** the same memory gateway the player uses, as the `DAEMON` writer (actor `'daemon'`, running as root): `write`, `replace`, `chmod`, `chown`. Never reach around memory. Its edits have to leave evidence in the metadata.
 - **Timing:** acts mostly during Balatro-style between-round stops (its turn), sometimes mid-round once it's fully awake.
 
 ## Escalation ladder (rough)
