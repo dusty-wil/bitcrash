@@ -1,14 +1,15 @@
 @use 'palette' as *;
+@use 'units' as *;
 
 .board-container {
     background: $board-bg;
     border: 2px solid rgba($magenta, 0.31);
     border-radius: 2px;
-    padding: 8px;
+    padding: u(8);
     box-shadow:
-        0 0 30px rgba($magenta, 0.08),
-        0 0 60px rgba($cyan, 0.06),
-        inset 0 0 30px rgba(0, 0, 0, 0.5);
+        0 0 u(30) rgba($magenta, 0.08),
+        0 0 u(60) rgba($cyan, 0.06),
+        inset 0 0 u(30) rgba(0, 0, 0, 0.5);
     position: relative;
     animation: borderGlow 6s ease-in-out infinite;
 
@@ -39,9 +40,9 @@
     align-items: center;
     justify-content: center;
     border-radius: 2px;
-    gap: 16px;
+    gap: u(16);
     z-index: 10;
-    backdrop-filter: blur(4px);
+    backdrop-filter: blur(u(4));
 
     &.hidden {
         display: none;
@@ -49,65 +50,65 @@
 
     h1 {
         font-family: $font-display;
-        font-size: 42px;
+        font-size: u(40);
         font-weight: 900;
         color: $magenta;
-        text-shadow: 0 0 20px $magenta, 0 0 60px rgba($magenta, 0.5), 0 0 100px rgba($magenta, 0.25);
+        text-shadow: 0 0 u(20) $magenta, 0 0 u(60) rgba($magenta, 0.5), 0 0 u(100) rgba($magenta, 0.25);
         animation: glitch 4s ease-in-out infinite;
-        letter-spacing: 6px;
+        letter-spacing: u(5);
     }
 
     .subtitle {
         font-family: $font-display;
-        font-size: 11px;
-        letter-spacing: 8px;
+        font-size: u(11);
+        letter-spacing: u(6);
         white-space: nowrap;
         color: $cyan;
-        text-shadow: 0 0 10px rgba($cyan, 0.5);
+        text-shadow: 0 0 u(10) rgba($cyan, 0.5);
         text-transform: uppercase;
     }
 
     h2 {
         font-family: $font-display;
-        font-size: 28px;
+        font-size: u(28);
         font-weight: 900;
         color: $magenta;
-        text-shadow: 0 0 15px $magenta, 0 0 40px rgba($magenta, 0.375);
-        letter-spacing: 4px;
+        text-shadow: 0 0 u(15) $magenta, 0 0 u(40) rgba($magenta, 0.375);
+        letter-spacing: u(4);
         animation: glitch 3s ease-in-out infinite;
     }
 
     p {
-        font-size: 13px;
+        font-size: u(14);
         color: rgba($cyan, 0.56);
-        letter-spacing: 2px;
+        letter-spacing: u(2);
     }
 
     .final-score {
         font-family: $font-display;
-        font-size: 18px;
+        font-size: u(18);
         color: $magenta;
-        text-shadow: 0 0 10px rgba($magenta, 0.5);
-        letter-spacing: 3px;
+        text-shadow: 0 0 u(10) rgba($magenta, 0.5);
+        letter-spacing: u(3);
     }
 }
 
 button.play-btn {
-    margin-top: 12px;
-    padding: 14px 44px;
+    margin-top: u(12);
+    padding: u(14) u(44);
     font-family: $font-display;
-    font-size: 14px;
+    font-size: u(14);
     font-weight: 700;
-    letter-spacing: 4px;
+    letter-spacing: u(4);
     text-transform: uppercase;
     border: 1px solid $cyan;
     border-radius: 0;
     cursor: pointer;
     background: transparent;
     color: $cyan;
-    text-shadow: 0 0 10px rgba($cyan, 0.5);
+    text-shadow: 0 0 u(10) rgba($cyan, 0.5);
     // the comma between the two shadows was missing, which dropped the whole declaration
-    box-shadow: 0 0 15px rgba($cyan, 0.19), inset 0 0 15px rgba($cyan, 0.06);
+    box-shadow: 0 0 u(15) rgba($cyan, 0.19), inset 0 0 u(15) rgba($cyan, 0.06);
     transition: all 0.2s;
     position: relative;
     overflow: hidden;
@@ -126,7 +127,7 @@ button.play-btn {
 
     &:hover {
         background: rgba($cyan, 0.08);
-        box-shadow: 0 0 30px rgba($cyan, 0.31), inset 0 0 30px rgba($cyan, 0.08);
+        box-shadow: 0 0 u(30) rgba($cyan, 0.31), inset 0 0 u(30) rgba($cyan, 0.08);
 
         &::before {
             left: 100%;

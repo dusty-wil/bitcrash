@@ -1,4 +1,5 @@
 @use 'palette' as *;
+@use 'units' as *;
 
 #hack-overlay {
     position: fixed;
@@ -20,21 +21,21 @@
 }
 
 #hack-console {
-    width: min(92vw, 580px);
-    height: min(85vh, 660px);
+    width: min(92vw, #{u(600)});
+    height: min(85vh, #{u(680)});
     background: rgba(5, 0, 15, 0.9);
     border: 1px solid rgba($cyan, 0.35);
     border-radius: 2px;
     display: flex;
     flex-direction: column;
-    padding: 14px;
-    font-size: 13px;
+    padding: u(14);
+    font-size: u(14);
     color: $term-green;
     cursor: default;
     box-shadow:
-        0 0 30px rgba($cyan, 0.12),
-        0 0 60px rgba($cyan, 0.05),
-        inset 0 0 40px rgba(0, 0, 0, 0.6);
+        0 0 u(30) rgba($cyan, 0.12),
+        0 0 u(60) rgba($cyan, 0.05),
+        inset 0 0 u(40) rgba(0, 0, 0, 0.6);
     position: relative;
 
     &::before {
@@ -60,14 +61,14 @@
 
 #console-header {
     font-family: $font-display;
-    font-size: 10px;
-    letter-spacing: 3px;
+    font-size: u(10);
+    letter-spacing: u(3);
     color: $magenta;
-    text-shadow: 0 0 8px rgba($magenta, 0.6);
+    text-shadow: 0 0 u(8) rgba($magenta, 0.6);
     text-transform: uppercase;
     border-bottom: 1px solid rgba($cyan, 0.15);
-    padding-bottom: 8px;
-    margin-bottom: 8px;
+    padding-bottom: u(8);
+    margin-bottom: u(8);
 }
 
 #console-output {
@@ -79,7 +80,7 @@
     scrollbar-width: thin;
     scrollbar-color: rgba($cyan, 0.19) transparent;
 
-    &::-webkit-scrollbar { width: 4px; }
+    &::-webkit-scrollbar { width: u(4); }
     &::-webkit-scrollbar-track { background: transparent; }
     &::-webkit-scrollbar-thumb { background: rgba($cyan, 0.19); border-radius: 2px; }
 
@@ -87,7 +88,7 @@
 
     // line kinds (see terminal/commands/types.ts LineKind)
     .line-echo { color: rgba($cyan, 0.85); }
-    .line-err { color: $magenta; text-shadow: 0 0 6px rgba($magenta, 0.4); }
+    .line-err { color: $magenta; text-shadow: 0 0 u(6) rgba($magenta, 0.4); }
     .line-sys { color: rgba($term-green, 0.7); }
 }
 
@@ -95,13 +96,13 @@
     display: flex;
     align-items: center;
     border-top: 1px solid rgba($cyan, 0.15);
-    padding-top: 8px;
-    margin-top: 4px;
+    padding-top: u(8);
+    margin-top: u(4);
 }
 
 #console-prompt {
     color: $cyan;
-    text-shadow: 0 0 6px rgba($cyan, 0.5);
+    text-shadow: 0 0 u(6) rgba($cyan, 0.5);
     white-space: nowrap;
     user-select: none;
 }
@@ -114,7 +115,7 @@
     font-family: inherit;
     font-size: inherit;
     outline: none;
-    margin-left: 6px;
+    margin-left: u(6);
     caret-color: $term-green;
-    text-shadow: 0 0 4px rgba($term-green, 0.4);
+    text-shadow: 0 0 u(4) rgba($term-green, 0.4);
 }

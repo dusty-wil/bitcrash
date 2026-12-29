@@ -59,6 +59,12 @@ export interface LockedCell {
     spent: boolean;
 }
 
+/** A row removed by a line clear. `y` is its index before the board collapsed. */
+export interface ClearedRow {
+    y: number;
+    cells: LockedCell[];
+}
+
 export interface Stats {
     score: number;
     lines: number;

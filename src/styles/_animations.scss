@@ -1,17 +1,42 @@
 @use 'palette' as *;
+@use 'units' as *;
 
+// Rolling bright band (see .crt::after).
 @keyframes scanline {
-    0% { background-position: 0 0, 0 0; }
-    100% { background-position: 0 100vh, 0 100vh; }
+    0% { transform: translateY(-20vh); }
+    100% { transform: translateY(120vh); }
+}
+
+// Film grain: the oversized noise layer jumps to a new offset each step.
+@keyframes grain {
+    0% { transform: translate(0, 0); }
+    12% { transform: translate(-7%, 4%); }
+    25% { transform: translate(5%, -9%); }
+    37% { transform: translate(-11%, -3%); }
+    50% { transform: translate(8%, 7%); }
+    62% { transform: translate(-3%, 11%); }
+    75% { transform: translate(10%, -5%); }
+    87% { transform: translate(-6%, -10%); }
+}
+
+// Mostly steady, with the odd brown-out. Only dims the scanline/vignette layer, never the game.
+@keyframes crtFlicker {
+    0%, 100% { opacity: 1; }
+    31% { opacity: 0.8; }
+    32% { opacity: 1; }
+    67% { opacity: 0.88; }
+    67.6% { opacity: 1; }
+    68.4% { opacity: 0.75; }
+    69% { opacity: 1; }
 }
 
 // translate(), not translateX(): translateX takes one value, so the old rule was ignored and the title never jittered.
 @keyframes glitch {
-    0%, 90%, 100% { text-shadow: 0 0 10px $magenta, 0 0 40px $magenta; transform: translate(0, 0); }
-    92% { text-shadow: -3px 0 $cyan, 3px 0 $magenta; transform: translate(2px, -1px); }
-    94% { text-shadow: 3px 0 $cyan, 3px 0 $magenta; transform: translate(2px, 1px); }
-    96% { text-shadow: -2px 0 $magenta, 2px 0 $cyan; transform: translate(1px, 2px); }
-    98% { text-shadow: 2px 0 $magenta, -2px 0 $cyan; transform: translate(-1px, -2px); }
+    0%, 90%, 100% { text-shadow: 0 0 u(10) $magenta, 0 0 u(40) $magenta; transform: translate(0, 0); }
+    92% { text-shadow: u(-3) 0 $cyan, u(3) 0 $magenta; transform: translate(u(2), u(-1)); }
+    94% { text-shadow: u(3) 0 $cyan, u(3) 0 $magenta; transform: translate(u(2), u(1)); }
+    96% { text-shadow: u(-2) 0 $magenta, u(2) 0 $cyan; transform: translate(u(1), u(2)); }
+    98% { text-shadow: u(2) 0 $magenta, u(-2) 0 $cyan; transform: translate(u(-1), u(-2)); }
 }
 
 @keyframes neonPulse {
@@ -20,16 +45,40 @@
 }
 
 @keyframes borderGlow {
-    0%, 100% { border-color: rgba($magenta, 0.25); box-shadow: 0 0 15px rgba($magenta, 0.125), inset 0 0 15px rgba($magenta, 0.06); }
-    33% { border-color: rgba($cyan, 0.25); box-shadow: 0 0 15px rgba($cyan, 0.125), inset 0 0 15px rgba($cyan, 0.06); }
-    66% { border-color: rgba($violet, 0.25); box-shadow: 0 0 15px rgba($violet, 0.125), inset 0 0 15px rgba($violet, 0.06); }
+    0%, 100% { border-color: rgba($magenta, 0.3); box-shadow: 0 0 u(15) rgba($magenta, 0.14), inset 0 0 u(15) rgba($magenta, 0.07); }
+    33% { border-color: rgba($cyan, 0.3); box-shadow: 0 0 u(15) rgba($cyan, 0.14), inset 0 0 u(15) rgba($cyan, 0.07); }
+    66% { border-color: rgba($violet, 0.3); box-shadow: 0 0 u(15) rgba($violet, 0.14), inset 0 0 u(15) rgba($violet, 0.07); }
+}
+
+// HUD value pulse when lines clear.
+@keyframes bump {
+    0% { transform: scale(1.25); color: #fff; text-shadow: 0 0 u(20) $magenta, 0 0 u(40) $magenta; }
+    100% { transform: scale(1); }
+}
+
+// Level up: a short chromatic tear on the number.
+@keyframes surge {
+    0% { transform: scale(1.5); color: #fff; text-shadow: u(-4) 0 $cyan, u(4) 0 $magenta, 0 0 u(30) $magenta; }
+    20% { transform: scale(1.3) translate(u(3), 0); text-shadow: u(4) 0 $cyan, u(-4) 0 $magenta; }
+    40% { transform: scale(1.15) translate(u(-2), u(1)); text-shadow: u(-2) 0 $cyan, u(2) 0 $magenta; }
+    100% { transform: scale(1); }
+}
+
+// Whole layout tears for a moment on a 4-line clear.
+@keyframes glitchBurst {
+    0% { filter: none; transform: translate(0, 0); }
+    10% { filter: hue-rotate(60deg) saturate(1.6); transform: translate(u(-6), u(1)) skewX(-2deg); }
+    25% { filter: hue-rotate(-40deg) contrast(1.4); transform: translate(u(5), u(-2)); }
+    40% { filter: invert(0.15) hue-rotate(120deg); transform: translate(u(-3), 0) skewX(3deg); }
+    60% { filter: saturate(2); transform: translate(u(2), u(1)); }
+    100% { filter: none; transform: translate(0, 0); }
 }
 
 // Terminal being cut off when the glitched piece locks.
 @keyframes severed {
     0% { opacity: 1; transform: translate(0, 0); filter: none; }
-    20% { transform: translate(-4px, 1px); filter: hue-rotate(90deg); }
-    40% { opacity: 0.6; transform: translate(3px, -2px) skewX(4deg); }
-    60% { opacity: 0.9; transform: translate(-2px, 0) scaleY(0.6); }
+    20% { transform: translate(u(-4), u(1)); filter: hue-rotate(90deg); }
+    40% { opacity: 0.6; transform: translate(u(3), u(-2)) skewX(4deg); }
+    60% { opacity: 0.9; transform: translate(u(-2), 0) scaleY(0.6); }
     100% { opacity: 0; transform: translate(0, 0) scaleY(0.02); }
 }

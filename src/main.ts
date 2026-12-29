@@ -7,6 +7,8 @@ import { DEFAULT_RULES } from './data/rules';
 import { Game } from './engine/game';
 import { bindInput } from './engine/input';
 import { BoardRenderer } from './render/board-renderer';
+import { Effects } from './render/effects';
+import { bindViewport } from './render/viewport';
 import { NextRenderer } from './render/next-renderer';
 import { bindHud } from './render/hud';
 import { Terminal } from './terminal/terminal';
@@ -19,9 +21,12 @@ import { Terminal } from './terminal/terminal';
 memory.define('pieces.js', DEFAULT_PIECES);
 memory.define('rules.js', DEFAULT_RULES);
 
+bindViewport();
+
 const game = new Game();
 const terminal = new Terminal();
-const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCanvasElement, game);
+const effects = new Effects(document.querySelector('.board-container') as HTMLElement, document.querySelector('.game-wrapper') as HTMLElement);
+const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCanvasElement, game, effects);
 const next = new NextRenderer(document.getElementById('next-canvas') as HTMLCanvasElement, game);
 
 bindHud({ onStart: () => game.start() });
@@ -46,7 +51,7 @@ function frame(now: number): void {
     const dt = Math.min(now - last, 250); // clamp so a backgrounded tab doesn't drop a piece 50 rows
     last = now;
     game.update(dt);
-    board.render();
+    board.render(now);
     next.render();
     requestAnimationFrame(frame);
 }

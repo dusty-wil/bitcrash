@@ -1,4 +1,4 @@
-import type { ActivePiece, GameStatus, PieceDef, Rules, Stats } from '../types';
+import type { ActivePiece, CellOffset, GameStatus, PieceDef, Rules, Stats } from '../types';
 import { bus } from '../core/events';
 import { memory } from '../core/memory';
 import { Grid } from './grid';
@@ -99,10 +99,10 @@ export class Game {
     hardDrop(): void {
         const p = this.active;
         if (!this.isRunning || !p) return;
-        const landing = this.grid.dropY(p);
-        this.addScore((landing - p.y) * this.rules.hardDropPoints);
-        p.y = landing;
-        this.lockActive();
+        const distance = this.grid.dropY(p) - p.y;
+        this.addScore(distance * this.rules.hardDropPoints);
+        p.y += distance;
+        this.lockActive(distance);
     }
 
     // ---- queries ---------------------------------------------------------
@@ -127,17 +127,21 @@ export class Game {
         else this.lockActive();
     }
 
-    private lockActive(): void {
+    private lockActive(dropDistance = 0): void {
         const p = this.active;
         if (!p) return;
         const wasCorrupted = p.corrupted >= 0;
+        const cells = p.cells.map(([cx, cy]): CellOffset => [cx + p.x, cy + p.y]);
         this.grid.lock(p);
         this.active = null;
 
         const cleared = this.grid.clearFullRows();
-        if (cleared > 0) this.applyClear(cleared);
+        if (cleared.length > 0) {
+            this.applyClear(cleared.length);
+            bus.emit('lines:cleared', { rows: cleared });
+        }
 
-        bus.emit('piece:locked', { wasCorrupted, linesCleared: cleared });
+        bus.emit('piece:locked', { wasCorrupted, linesCleared: cleared.length, cells, color: p.color, glow: p.glow, dropDistance });
         this.spawn();
     }
 

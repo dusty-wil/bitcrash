@@ -1,0 +1,5 @@
+// UI scale. `--u` is one design pixel, set on :root by src/render/viewport.ts from the window size.
+// Write layout sizes as u(n) so the whole UI scales together. Hairlines (1px borders) can stay in px.
+@function u($n) {
+    @return calc(var(--u, 1px) * #{$n});
+}

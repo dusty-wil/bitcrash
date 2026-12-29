@@ -1,4 +1,4 @@
-import type { ActivePiece, CellOffset, LockedCell } from '../types';
+import type { ActivePiece, CellOffset, ClearedRow, LockedCell } from '../types';
 
 /** The board: settled cells, collision, and line clearing. Knows nothing about timing, score, or rendering. */
 export class Grid {
@@ -45,17 +45,16 @@ export class Grid {
         });
     }
 
-    /** Remove full rows, shift the rest down, and return how many were removed. */
-    clearFullRows(): number {
-        let cleared = 0;
-        for (let y = this.rows - 1; y >= 0; y--) {
-            if (this.cells[y]!.every(c => c !== null)) {
-                this.cells.splice(y, 1);
-                this.cells.unshift(Array<LockedCell | null>(this.cols).fill(null));
-                cleared++;
-                y++; // re-check the row that just moved into this slot
-            }
-        }
+    /** Remove full rows, shift the rest down, and return what was removed (with each row's pre-collapse index). */
+    clearFullRows(): ClearedRow[] {
+        const cleared: ClearedRow[] = [];
+        const kept = this.cells.filter((row, y) => {
+            const full = row.every(c => c !== null);
+            if (full) cleared.push({ y, cells: row as LockedCell[] });
+            return !full;
+        });
+        const empty = cleared.map(() => Array<LockedCell | null>(this.cols).fill(null));
+        this.cells.splice(0, this.rows, ...empty, ...kept);
         return cleared;
     }
 }

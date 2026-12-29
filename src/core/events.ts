@@ -1,4 +1,4 @@
-import type { Stats, GameStatus } from '../types';
+import type { CellOffset, ClearedRow, Stats, GameStatus } from '../types';
 import type { WriteRecord } from './memory';
 
 /** Every cross-module event, with its payload. Add new events here first. */
@@ -8,7 +8,9 @@ export interface EventMap {
     'stats:changed': { stats: Stats };
     'level:changed': { level: number };
     'piece:spawned': { corrupted: boolean };
-    'piece:locked': { wasCorrupted: boolean; linesCleared: number };
+    /** `cells` are board coordinates where the piece landed; `dropDistance` is rows fallen by hard drop (0 otherwise). */
+    'piece:locked': { wasCorrupted: boolean; linesCleared: number; cells: CellOffset[]; color: string; glow: string; dropDistance: number };
+    'lines:cleared': { rows: ClearedRow[] };
     'terminal:opened': void;
     'terminal:closed': { reason: 'user' | 'piece-locked' | 'game-over' };
     'memory:write': WriteRecord;

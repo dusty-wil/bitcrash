@@ -2,6 +2,7 @@ import type { Game } from '../engine/game';
 import { memory } from '../core/memory';
 import { THEME } from '../theme';
 import { drawBlock, drawGlitchBlock } from './blocks';
+import { fitCanvas } from './viewport';
 
 const PREVIEW_CELLS = 4;
 
@@ -18,10 +19,9 @@ export class NextRenderer {
     render(): void {
         const size = memory.read('rules.js').blockSize;
         const dim = PREVIEW_CELLS * size;
-        if (this.canvas.width !== dim) this.canvas.width = dim;
-        if (this.canvas.height !== dim) this.canvas.height = dim;
-
         const { ctx } = this;
+        fitCanvas(this.canvas, ctx, dim, dim);
+
         ctx.fillStyle = THEME.voidDeep;
         ctx.fillRect(0, 0, dim, dim);
 
