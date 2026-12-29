@@ -11,6 +11,9 @@ import { Effects } from './render/effects';
 import { bindViewport } from './render/viewport';
 import { NextRenderer } from './render/next-renderer';
 import { bindHud } from './render/hud';
+import { runIntro } from './render/intro';
+import { Transmission } from './render/transmission';
+import { session } from './terminal/session';
 import { Terminal } from './terminal/terminal';
 
 /**
@@ -30,6 +33,26 @@ const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCa
 const next = new NextRenderer(document.getElementById('next-canvas') as HTMLCanvasElement, game);
 
 bindHud({ onStart: () => game.start() });
+
+// The start screen is a login. The handle becomes the player's shell user (dusty@bitcra.sh).
+const startOverlay = document.getElementById('start-overlay') as HTMLElement;
+const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
+const transmission = new Transmission(document.getElementById('start-transmission') as HTMLElement);
+void runIntro(transmission, startBtn, { onLogin: handle => session.login(handle) });
+
+// While the start screen is up: any key or click hurries the typing; Enter starts once it's ready.
+const onStartScreen = () => !startOverlay.classList.contains('hidden');
+document.addEventListener('keydown', e => {
+    if (!onStartScreen()) return;
+    if (e.key === 'Enter' && startBtn.classList.contains('ready')) {
+        e.preventDefault();
+        startBtn.click();
+    } else {
+        transmission.skip();
+    }
+});
+startOverlay.addEventListener('mousedown', () => transmission.skip());
+bus.on('game:status', ({ status }) => status === 'running' && transmission.cancel());
 bindInput(game, { isCaptured: () => terminal.isOpen });
 
 // Clicking the live glitched cell jacks into the terminal.
@@ -59,5 +82,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
     // Dev-only handle for poking at state from the browser console.
-    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board } });
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session } });
 }

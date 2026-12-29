@@ -29,7 +29,7 @@ Endless levels with **Balatro-style stops between rounds**. During a stop the pl
 
 ## Player identity
 
-The player is logged in as `player@bitcra.sh`, unprivileged. Game files are owned by `sys`, and their group (`player`) has write access, which is the thing the daemon can take away. `root` is not the player's to start with. `sudo` exists but refuses ("…This incident will be reported."). Escalation (`sudo su -`) is meant to be earned later, and the daemon may hold root over them.
+The player logs in at the start screen with a handle of their choosing and plays as `<handle>@bitcra.sh` (group `player`), unprivileged. Identity is that handle plus a random local id, never a device fingerprint. Game files are owned by `sys`, and their group (`player`) has write access, which is the thing the daemon can take away. `root` is not the player's to start with. `sudo` exists but refuses ("…This incident will be reported."). Escalation (`sudo su -`) is meant to be earned later, and the daemon may hold root over them.
 
 ## Aesthetic
 
