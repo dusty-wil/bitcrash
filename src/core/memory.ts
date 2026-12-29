@@ -1,17 +1,48 @@
 import type { PieceDef, Rules } from '../types';
 import { bus } from './events';
+import { isPieces, isRules, piecesIssues, rulesIssues, ValidationError, type Issue } from './schema';
 
 /**
  * MEMORY — the single live source of truth for everything hackable.
  *
  * Rules:
  *  1. Systems read from memory at the moment they need a value. Never cache a copy.
- *  2. Every change goes through `write` / `replace`, tagged with an actor.
- *     That's what keeps file metadata honest and what the daemon will watch.
+ *  2. Every change goes through `write` / `replace` / `chmod` / `chown`, tagged with who did it.
+ *     That keeps file metadata honest, enforces permissions, and feeds the write log
+ *     the daemon (and persistence) will read.
+ *  3. Changes are validate-then-commit: a write that fails shape validation or a permission
+ *     check changes nothing.
  */
 
-/** Who is acting on memory. `player` is the only actor that is permission-checked. */
+// ---- identity ----------------------------------------------------------------
+
+/** Whose intent a change carries. This is telemetry: it's what the daemon watches. */
 export type Actor = 'player' | 'daemon' | 'sys';
+
+/** Who a change runs as. This is permissions: it's what mode bits are checked against. */
+export interface Credential {
+    readonly user: string;
+    readonly groups: readonly string[];
+}
+
+/** The two are separate on purpose: a player who becomes root is still the *player* to the daemon. */
+export interface Writer {
+    readonly actor: Actor;
+    readonly as: Credential;
+}
+
+/** The user the player is logged in as. Their group grants write access to game files. */
+export const PLAYER_USER = 'player';
+
+export const ROOT: Credential = { user: 'root', groups: ['root'] };
+export const PLAYER: Credential = { user: PLAYER_USER, groups: [PLAYER_USER] };
+
+/** The system itself: boot, between-round permission flips. */
+export const SYS: Writer = { actor: 'sys', as: ROOT };
+/** The daemon runs as root. That's what makes it the daemon. */
+export const DAEMON: Writer = { actor: 'daemon', as: ROOT };
+
+// ---- files -------------------------------------------------------------------
 
 /** The hackable files and their contents. The key is the file name the player sees. */
 export interface FileMap {
@@ -21,43 +52,70 @@ export interface FileMap {
 
 export type FileName = keyof FileMap;
 
+const SCHEMAS: { [K in FileName]: { is: (v: unknown) => v is FileMap[K]; issues: (v: unknown) => Issue[] } } = {
+    'pieces.js': { is: isPieces, issues: piecesIssues },
+    'rules.js': { is: isRules, issues: rulesIssues },
+};
+
 export interface FileMeta {
     owner: string;
     group: string;
     /** Unix permission bits, e.g. 0o664. */
     mode: number;
     mtime: Date;
-    /** Last actor to change the contents. Not shown by `ls` — the daemon's tell is in owner/mode/mtime. */
+    /** Last actor to change the contents. Not shown by `ls`: the daemon's tell is in owner/mode/mtime. */
     lastWriter: Actor;
 }
 
+// ---- change records ----------------------------------------------------------
+
+export type ChangeKind = 'write' | 'replace' | 'chmod' | 'chown';
+
+/** One change to memory, as the write log keeps it. `before` / `after` are frozen snapshots. */
 export interface WriteRecord {
+    kind: ChangeKind;
     file: FileName;
+    /** Path inside the file for `write`; empty for whole-file and metadata changes. */
     path: (string | number)[];
     actor: Actor;
+    user: string;
     at: Date;
+    /** For write/replace: the value at `path` before and after. For chmod: modes. For chown: "owner:group". */
+    before: unknown;
+    after: unknown;
 }
 
+/** A change that was attempted and refused. */
+export type DeniedRecord = Omit<WriteRecord, 'before' | 'after'> & { reason: 'permission' | 'invalid' };
+
 export class PermissionError extends Error {
-    constructor(public readonly file: FileName) {
+    constructor(readonly file: FileName) {
         super(`${file}: Permission denied`);
     }
 }
+
+export { ValidationError } from './schema';
+
+/** How many changes the log keeps. Old ones fall off the front. */
+export const LOG_LIMIT = 500;
 
 interface Entry<K extends FileName> {
     data: FileMap[K];
     meta: FileMeta;
 }
 
-/** The user the player is logged in as. Their group grants write access to game files. */
-export const PLAYER_USER = 'player';
+// ---- memory ------------------------------------------------------------------
 
 export class Memory {
     private files = new Map<FileName, Entry<FileName>>();
+    private _log: WriteRecord[] = [];
 
+    /** Create a file. Defaults are validated too: a broken default is a bug, not a hack. */
     define<K extends FileName>(name: K, data: FileMap[K], meta: Partial<FileMeta> = {}): void {
+        const copy = structuredClone(data);
+        this.validate(name, copy);
         this.files.set(name, {
-            data: structuredClone(data),
+            data: deepFreeze(copy),
             meta: {
                 owner: 'sys',
                 group: PLAYER_USER,
@@ -69,7 +127,7 @@ export class Memory {
         });
     }
 
-    /** Live contents. Treat as read-only: mutate through `write` / `replace`. */
+    /** Live contents. Frozen: mutate through `write` / `replace`, or it throws. */
     read<K extends FileName>(name: K): FileMap[K] {
         return this.entry(name).data as FileMap[K];
     }
@@ -86,74 +144,135 @@ export class Memory {
         return this.files.has(name as FileName);
     }
 
-    /** Set one value deep inside a file, e.g. write('rules.js', ['corruptChance'], 0.5, 'player'). */
-    write<K extends FileName>(name: K, path: (string | number)[], value: unknown, actor: Actor): void {
+    /** Every change, oldest first, capped at LOG_LIMIT. */
+    get log(): readonly WriteRecord[] {
+        return this._log;
+    }
+
+    /**
+     * Set one value deep inside a file, e.g. write('rules.js', ['corruptChance'], 0.5, writer).
+     * The path's parent must exist. Setting index === length appends to an array.
+     */
+    write<K extends FileName>(name: K, path: (string | number)[], value: unknown, by: Writer): void {
         if (path.length === 0) {
-            this.replace(name, value as FileMap[K], actor);
+            this.replace(name, value as FileMap[K], by);
             return;
         }
-        this.authorize(name, path, actor);
-        let target: Record<string | number, unknown> = this.read(name) as never;
+        this.authorizeWrite(name, path, by);
+
+        const next = structuredClone(this.read(name)) as unknown;
+        let parent = next as Record<string | number, unknown>;
         for (const key of path.slice(0, -1)) {
-            target = target[key] as Record<string | number, unknown>;
-            if (target == null || typeof target !== 'object') {
-                throw new Error(`${name}: no such path ${path.join('.')}`);
-            }
+            const child = parent[key];
+            if (child === null || typeof child !== 'object') this.reject(name, path, by, `no such path ${path.join('.')}`);
+            parent = child as Record<string | number, unknown>;
         }
-        target[path[path.length - 1]!] = value;
-        this.touch(name, path, actor);
+        const last = path[path.length - 1]!;
+        const before = parent[last];
+        parent[last] = structuredClone(value);
+
+        this.commit(name, next, by, { kind: 'write', path, before, after: value });
     }
 
     /** Replace a file's whole contents. */
-    replace<K extends FileName>(name: K, data: FileMap[K], actor: Actor): void {
-        this.authorize(name, [], actor);
-        this.entry(name).data = data;
-        this.touch(name, [], actor);
+    replace<K extends FileName>(name: K, data: FileMap[K], by: Writer): void {
+        this.authorizeWrite(name, [], by);
+        this.commit(name, structuredClone(data), by, { kind: 'replace', path: [], before: this.read(name), after: data });
     }
 
-    /** Change ownership. Reserved for privileged actors (the daemon, later sudo). */
-    chown(name: FileName, owner: string, group: string | undefined, actor: Actor): void {
-        if (actor === 'player') throw new PermissionError(name);
+    /** Change ownership. Root only, as in Unix. */
+    chown(name: FileName, owner: string, group: string | undefined, by: Writer): void {
         const meta = this.entry(name).meta;
+        if (by.as.user !== 'root') this.deny(name, [], by, 'chown');
+        const before = `${meta.owner}:${meta.group}`;
         meta.owner = owner;
         if (group) meta.group = group;
-        meta.mtime = new Date();
+        this.touchMeta(name, by, 'chown', before, `${meta.owner}:${meta.group}`);
     }
 
-    chmod(name: FileName, mode: number, actor: Actor): void {
-        if (actor === 'player' && this.stat(name).owner !== PLAYER_USER) throw new PermissionError(name);
+    /** Change permission bits. The file's owner or root. */
+    chmod(name: FileName, mode: number, by: Writer): void {
         const meta = this.entry(name).meta;
-        meta.mode = mode;
-        meta.mtime = new Date();
+        if (by.as.user !== 'root' && by.as.user !== meta.owner) this.deny(name, [], by, 'chmod');
+        const before = meta.mode;
+        meta.mode = mode & 0o777;
+        this.touchMeta(name, by, 'chmod', before, meta.mode);
     }
 
-    /** Can the player write this file right now? (owner or group write bit) */
-    playerCanWrite(name: FileName): boolean {
+    canRead(name: FileName, as: Credential): boolean {
+        return this.hasBit(name, as, 0o4);
+    }
+
+    canWrite(name: FileName, as: Credential): boolean {
+        return this.hasBit(name, as, 0o2);
+    }
+
+    // ---- internals -----------------------------------------------------------
+
+    /** Unix check: root passes; else owner bits, else group bits, else other bits. */
+    private hasBit(name: FileName, as: Credential, bit: number): boolean {
+        if (as.user === 'root') return true;
         const { owner, group, mode } = this.stat(name);
-        if (owner === PLAYER_USER) return (mode & 0o200) !== 0;
-        if (group === PLAYER_USER) return (mode & 0o020) !== 0;
-        return (mode & 0o002) !== 0;
+        if (as.user === owner) return ((mode >> 6) & bit) !== 0;
+        if (as.groups.includes(group)) return ((mode >> 3) & bit) !== 0;
+        return (mode & bit) !== 0;
     }
 
-    playerCanRead(name: FileName): boolean {
-        const { owner, group, mode } = this.stat(name);
-        if (owner === PLAYER_USER) return (mode & 0o400) !== 0;
-        if (group === PLAYER_USER) return (mode & 0o040) !== 0;
-        return (mode & 0o004) !== 0;
+    private authorizeWrite(name: FileName, path: (string | number)[], by: Writer): void {
+        if (!this.canWrite(name, by.as)) this.deny(name, path, by, 'write');
     }
 
-    private authorize(name: FileName, path: (string | number)[], actor: Actor): void {
-        if (actor === 'player' && !this.playerCanWrite(name)) {
-            bus.emit('memory:denied', { file: name, path, actor, at: new Date() });
-            throw new PermissionError(name);
+    private deny(name: FileName, path: (string | number)[], by: Writer, kind: ChangeKind): never {
+        bus.emit('memory:denied', { kind, file: name, path, actor: by.actor, user: by.as.user, at: new Date(), reason: 'permission' });
+        throw new PermissionError(name);
+    }
+
+    private reject(name: FileName, path: (string | number)[], by: Writer, message: string): never {
+        bus.emit('memory:denied', { kind: 'write', file: name, path, actor: by.actor, user: by.as.user, at: new Date(), reason: 'invalid' });
+        throw new ValidationError(name, [{ path: [], message }]);
+    }
+
+    private validate(name: FileName, data: unknown): void {
+        const issues = SCHEMAS[name].issues(data);
+        if (issues.length > 0) throw new ValidationError(name, issues);
+    }
+
+    /** Validate the candidate, then swap it in. Nothing is touched if validation fails. */
+    private commit(name: FileName, next: unknown, by: Writer, change: Pick<WriteRecord, 'kind' | 'path' | 'before' | 'after'>): void {
+        try {
+            this.validate(name, next);
+        } catch (err) {
+            bus.emit('memory:denied', { kind: change.kind, file: name, path: change.path, actor: by.actor, user: by.as.user, at: new Date(), reason: 'invalid' });
+            throw err;
         }
+        const entry = this.entry(name);
+        entry.data = deepFreeze(next) as FileMap[FileName];
+        entry.meta.mtime = new Date();
+        entry.meta.lastWriter = by.actor;
+        const record = this.record({
+            ...change,
+            before: snapshot(change.before),
+            after: snapshot(change.after),
+            file: name,
+            actor: by.actor,
+            user: by.as.user,
+            at: entry.meta.mtime,
+        });
+        bus.emit('memory:write', record);
     }
 
-    private touch(name: FileName, path: (string | number)[], actor: Actor): void {
+    private touchMeta(name: FileName, by: Writer, kind: 'chmod' | 'chown', before: unknown, after: unknown): void {
         const meta = this.entry(name).meta;
         meta.mtime = new Date();
-        meta.lastWriter = actor;
-        bus.emit('memory:write', { file: name, path, actor, at: meta.mtime });
+        const record = this.record({ kind, file: name, path: [], actor: by.actor, user: by.as.user, at: meta.mtime, before, after });
+        bus.emit('memory:meta', record);
+    }
+
+    private record(r: WriteRecord): WriteRecord {
+        const frozen = Object.freeze(r);
+        this._log.push(frozen);
+        if (this._log.length > LOG_LIMIT) this._log.splice(0, this._log.length - LOG_LIMIT);
+        return frozen;
     }
 
     private entry<K extends FileName>(name: K): Entry<K> {
@@ -161,6 +280,19 @@ export class Memory {
         if (!e) throw new Error(`${name}: No such file or directory`);
         return e as Entry<K>;
     }
+}
+
+function snapshot(v: unknown): unknown {
+    return v === undefined ? undefined : deepFreeze(structuredClone(v));
+}
+
+/** Recursively freeze plain data. Files are tiny and change rarely, so this is cheap. */
+function deepFreeze<T>(v: T): T {
+    if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
+        Object.freeze(v);
+        for (const child of Object.values(v)) deepFreeze(child);
+    }
+    return v;
 }
 
 export const memory = new Memory();

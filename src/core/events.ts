@@ -1,5 +1,5 @@
 import type { CellOffset, ClearedRow, Stats, GameStatus } from '../types';
-import type { WriteRecord } from './memory';
+import type { DeniedRecord, WriteRecord } from './memory';
 
 /** Every cross-module event, with its payload. Add new events here first. */
 export interface EventMap {
@@ -13,8 +13,12 @@ export interface EventMap {
     'lines:cleared': { rows: ClearedRow[] };
     'terminal:opened': void;
     'terminal:closed': { reason: 'user' | 'piece-locked' | 'game-over' };
+    /** Contents changed (write / replace). */
     'memory:write': WriteRecord;
-    'memory:denied': WriteRecord;
+    /** Metadata changed (chmod / chown). */
+    'memory:meta': WriteRecord;
+    /** A change was refused: no permission, or it failed validation. Nothing was changed. */
+    'memory:denied': DeniedRecord;
 }
 
 type Handler<T> = (payload: T) => void;

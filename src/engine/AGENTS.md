@@ -15,3 +15,4 @@ The rules of play. **No DOM, no canvas, no terminal.** The engine changes state 
 - Active pieces copy their color/glow at spawn, so deleting or editing a piece type mid-fall can't break the falling piece.
 - An empty piece catalog ends the game rather than crashing. That's reachable once players can edit `pieces.js`; treat it as a design hook (a "segfault" ending?), not a bug.
 - `cols`/`rows` are read when a game starts. Changing them mid-game isn't supported yet: the grid would need resizing.
+- **Safety backstops** (validation should make these unreachable; nothing typed in the terminal may hang the tab): `Grid.fits` is false for an empty cell list, `Grid.dropY` is capped at the board height, and `Game.update` floors gravity at `MIN_GRAVITY_MS` (16) and moves at most `MAX_STEPS_PER_UPDATE` rows per frame.
