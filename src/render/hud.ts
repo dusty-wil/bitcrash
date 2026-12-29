@@ -1,4 +1,6 @@
 import { bus } from '../core/events';
+import type { Stats } from '../types';
+import { formatExact, formatNumber } from './format';
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     const el = document.getElementById(id);
@@ -11,6 +13,20 @@ function retrigger(el: HTMLElement, cls: string): void {
     el.classList.remove(cls);
     void el.offsetWidth;
     el.classList.add(cls);
+}
+
+/**
+ * Show a number in a fixed-width box: compact text, every digit on hover, and if it still
+ * doesn't fit (a narrow window, a long exponent), shrink the font until it does.
+ */
+function setNumber(el: HTMLElement, n: number): void {
+    const text = formatNumber(n);
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.title = formatExact(n);
+    el.style.setProperty('--fit', '1');
+    const avail = el.clientWidth;
+    if (avail > 0 && el.scrollWidth > avail) el.style.setProperty('--fit', (avail / el.scrollWidth).toFixed(3));
 }
 
 export interface HudActions {
@@ -27,15 +43,27 @@ export function bindHud({ onStart }: HudActions): void {
     const pauseOverlay = byId('pause-overlay');
     const finalScore = byId('final-score');
 
+    let shown: Stats = { score: 0, lines: 0, level: 1 };
+    const render = (stats: Stats) => {
+        setNumber(score, stats.score);
+        setNumber(level, stats.level);
+        setNumber(lines, stats.lines);
+    };
+
     bus.on('stats:changed', ({ stats }) => {
         // Pulse on line clears only; soft-drop points tick the score too often to flash every time.
-        if (stats.lines > Number(lines.textContent)) {
+        if (stats.lines > shown.lines) {
             retrigger(score, 'bump');
             retrigger(lines, 'bump');
         }
-        score.textContent = String(stats.score);
-        level.textContent = String(stats.level);
-        lines.textContent = String(stats.lines);
+        shown = { ...stats };
+        render(stats);
+    });
+
+    // The design scales with the window, so re-fit when it changes.
+    window.addEventListener('resize', () => {
+        [score, level, lines].forEach(el => (el.textContent = ''));
+        render(shown);
     });
 
     bus.on('level:changed', () => retrigger(level, 'surge'));
@@ -49,7 +77,8 @@ export function bindHud({ onStart }: HudActions): void {
     });
 
     bus.on('game:over', ({ stats }) => {
-        finalScore.textContent = `Score: ${stats.score}`;
+        finalScore.textContent = `Score: ${formatNumber(stats.score)}`;
+        finalScore.title = formatExact(stats.score);
         gameoverOverlay.classList.remove('hidden');
     });
 

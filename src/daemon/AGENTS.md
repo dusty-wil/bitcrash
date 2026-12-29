@@ -23,3 +23,9 @@ The adversary. A background process that's always been running and only starts p
 4. **Hunting:** reverts or corrupts player edits, injects hostile or absurd pieces into `pieces.js`, tightens gravity, locks commands. Messages reference what the player specifically did.
 
 Open questions: how the player counterattacks; whether there's a win state or it's pure escalation; what leaving file comments means for `memory` (probably an annotations field rendered by `fs.fileText`).
+
+## Channels it can use (already built)
+
+- **The start screen transmission** (`render/transmission.ts`): typed text, same rhythm as the login. Between runs, a line that isn't a login banner is the daemon. It knows the player's handle (`profile.ts`) and what their browser reports (`render/host.ts`).
+- **`Last login:`** comes from the stored profile. A last login the player never made (`Last login: Wed Dec 30 03:14:07 from unknown`) is a strong Act 2 tell.
+- **Reserved handles:** a player who tries `root` at login has already shown intent.

@@ -122,6 +122,8 @@ This repo has no test runner yet. Add **Vitest** in step 1; it shares Vite's con
 
 Cookies are sent to a server (there isn't one), are capped at about 4 KB, and add nothing here. Use `localStorage` for v1 (synchronous, simple, around 5 MB). Move to IndexedDB if saves grow, for example a long write log. Put it all behind one small `core/persistence.ts` interface so Electron can later swap in a file on disk with no other changes.
 
+_Started: `core/profile.ts` stores the player's handle, a random id and the last login (see the start-screen login). The rest of the machine tier builds on it._
+
 ### 2.2 What persists, in two tiers
 
 This is the real design question. It's roguelike structure, not storage:
