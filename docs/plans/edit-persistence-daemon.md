@@ -2,7 +2,7 @@
 
 Status: proposal, not implemented. Written against `main` at `4ebc150`.
 
-Three things in order of dependency. Each later piece depends on what the earlier one records:
+Three things in order of dependency, plus the consequences of the design decisions (§4). Each later piece depends on what the earlier one records:
 
 1. **Editing.** The player changes memory for the first time.
 2. **Persistence.** Memory, and what's been done to it, survives a reload, and a cleared browser if the player is clever.
@@ -230,11 +230,77 @@ There's no DOM, no bus and no randomness it doesn't own (seeded RNG). It's trivi
 
 In dev, add a debug readout (heat, suspicion, stage, last decision) behind `window.bitcrash`. Tuning by feel without seeing the numbers is miserable.
 
-### 3.6 Open questions (yours, not mine)
+### 3.6 Decisions
 
-- **Counterplay.** What does the player fight *with*? Natural Unix candidates: `ps` (find the process), `kill` (costs something, buys time), `chmod` on files they own, finding and editing the daemon's own state file. Which of these exist decides what "Act 3" plays like.
-- **Is there a win?** Root and kill it? Or pure escalation and the high score is the point?
-- **What does the daemon want?** Is it defending the system, or punishing intrusion? This decides its voice: protective ("this does not belong to you") or contemptuous ("you think this helps you").
+- **Counterplay: all of them.** `ps`, `kill`, `chmod` on files the player owns, and finding and editing the daemon's own state file. See §4.3.
+- **Win condition: none. The score is the point, and it should reach absurd numbers** (quintillions and far beyond). See §4.1–4.2.
+- **The daemon defends the system, aggressively.** Not just undoing edits: it progressively *solidifies* what it holds and *reclaims* territory it has lost. See §4.4. Its voice is protective and certain: the system is its, and you are a contaminant.
+
+---
+
+## 4. Consequences of the decisions
+
+### 4.1 Huge numbers need a number type, decided now
+
+JS numbers lose integer precision past `Number.MAX_SAFE_INTEGER` (about 9 × 10¹⁵): `1e18 + 1 === 1e18`. Quintillions are 10¹⁸, so the current `stats.score: number` silently stops counting small gains long before the goal. Options:
+
+| Option | Range | Trade-off |
+|---|---|---|
+| plain `number` + notation | to ~1.8 × 10³⁰⁸, then `Infinity` | simplest; fine once gains are multiplicative (rounding a 10²⁰ score by a few points doesn't matter). Hits a wall at e308 |
+| `BigInt` | unbounded, exact | exact but slow, no fractions, awkward with multipliers like ×1.5 |
+| mantissa/exponent (`break_eternity.js`, used by incremental games) | effectively unbounded (e.g. 10^10^308) | one dependency, all score math goes through its API |
+
+Recommendation: **introduce a `Score` abstraction now** (`engine/score.ts`: `add`, `mul`, `compare`, `format`). Back it with `number` first, and swap in `break_eternity` when play-testing shows e308 is reachable. Hacking makes that likely: one edit setting `linePoints` to `1e300` gets there in a line clear. Doing the abstraction now is cheap. Retrofitting it after score math is spread around isn't.
+
+Two things that fall out of this:
+
+- **Overflow is content, not a bug.** Balatro's `naneinf` is a beloved moment. When a player breaks the number type, the game should notice in-fiction: the score display corrupts, and the daemon has something to say about integer overflow.
+- **Formatting:** `1,234,567` → `1.23e21` / `1.23 sextillion` (a toggle, or the notation itself as a hackable rule). Orbitron at 26px needs width budgeted in the side panel.
+
+### 4.2 Huge numbers need multiplicative scoring
+
+Additive line points never reach quintillions. The scoring model has to compound, like Balatro's *chips × mult*:
+
+```
+score += base(lines cleared) × mult
+```
+
+`mult` builds up over a run from hackable sources (rules, piece properties, glitch effects, combos). That gives hacking an obvious, compelling purpose: **hacking is how you get exponential, and the daemon is what stands between you and exponential.** The goal and the antagonist become one loop. Expect scoring to become its own plan doc; this is just the shape.
+
+It also tells the daemon what to defend first: whatever feeds `mult`.
+
+### 4.3 Counterplay toolkit
+
+Each tool costs something, so using it is a decision, not a reflex:
+
+| Tool | What it does | Cost / catch |
+|---|---|---|
+| `ps` | lists processes; the daemon appears as a process with a PID once it's awake (absent while asleep, so `ps` is also a clue) | free: observing is safe |
+| `kill <pid>` | suspends the daemon for N rounds | it respawns with **more suspicion**, under a new PID; `kill -9` buys more time and costs more |
+| `chmod` | the player can change mode on files *they* own (files they created, or won back) | can't touch daemon-owned files without root |
+| the daemon's state file | e.g. `/var/run/daemon.state`: its heat, suspicion and targets, in plain text. Editing it is the ultimate hack: lower its suspicion, blank its target list | it's the most heavily defended file in the game (§4.4), and editing it is the loudest thing you can do |
+
+Plus `sudo su -` as the long-term escalation, which turns the ownership fight around.
+
+This makes a ladder: **notice it (`ls -al`) → find it (`ps`) → slow it (`kill`) → understand it (read its state) → rewrite it (edit its state)**. Each rung is discovered, never taught.
+
+### 4.4 The daemon is territorial: model territory explicitly
+
+Instead of a flat action table, every file (and later, individual fields) has a **hardening level** that only goes up while the daemon holds it:
+
+| Level | State | Visible as | Player needs |
+|---|---|---|---|
+| 0 open | sys-owned, group-writable | `-rw-rw-r-- sys player` | nothing |
+| 1 claimed | `chown daemon` | `-rw-rw-r-- daemon player` | still writable: a warning |
+| 2 locked | group write removed | `-rw-r--r-- daemon daemon` | root, or win it back |
+| 3 immutable | `chattr +i` | `lsattr` shows `----i----`; even root's writes fail | root **and** clear the flag first |
+| 4 sealed | file hidden from `ls` / contents obfuscated | gone from `ls`; `ls -a` shows a dotfile, or `cat` shows noise | find it, decode it |
+
+**Solidifying** means each daemon turn spends budget raising levels on files it holds. **Reclaiming** means it targets files the player owns or has won back, prioritized by value (whatever feeds `mult` first, then gravity and time, then the catalog). Winning a file back (with `kill`, root, or editing its state) knocks it down a level or two, never straight to 0. The daemon then remembers that file as contested and weights it higher next time.
+
+So the board slowly closes, the way the Tetris board does. The player is always fighting to keep the files that feed their score open long enough to bank multiplier before the daemon locks them. That's the Act 3 loop, it falls straight out of the design pillars, and it needs no script.
+
+Implementation notes: hardening level lives in file metadata (`FileMeta.attrs`, plus `lsattr` / `chattr` commands). `decide()` (§3.5) returns territory actions. Its own state file starts at level 3.
 
 ---
 
@@ -244,5 +310,7 @@ In dev, add a debug readout (heat, suspicion, stage, last decision) behind `wind
 2. `terminal`: JSON5 parse + diff → per-path writes, `edit`/`nano`/`vi` editor, footer errors.
 3. `fs`: annotations rendering + size accounting.
 4. `persistence`: localStorage machine tier + run tier, versioned save.
-5. `daemon`: telemetry + heat/suspicion + `decide()` with an empty action table. It watches, and does nothing yet.
-6. Swap files, session key.
+5. `engine/score`: `Score` abstraction + number formatting (number-backed for now). Can come earlier; it's independent.
+6. `daemon`: telemetry + heat/suspicion + territory levels in metadata + `decide()` returning nothing yet. It watches, and does nothing yet.
+7. Swap files, session key.
+8. Separate plan: multiplicative scoring (chips × mult), which is where the huge numbers actually come from.
