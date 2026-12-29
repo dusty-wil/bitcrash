@@ -307,7 +307,7 @@ Implementation notes: hardening level lives in file metadata (`FileMeta.attrs`, 
 ## Proposed first PRs
 
 1. ✅ `memory`: shape validation, frozen reads, safety clamps in `Grid`/`Game`, `memory:meta`, credentials, write log. Add Vitest. **Stops the freeze.** (Reads are frozen in every build, not only dev: files are tiny and rarely written, so it costs nothing, and dev and prod behave the same.)
-2. `terminal`: JSON5 parse + diff → per-path writes, `edit`/`nano`/`vi` editor, footer errors.
+2. ✅ `terminal`: JSON5 parse + diff → per-path writes, `edit`/`nano`/`vi` editor, footer errors. Also: weird piece shapes (gaps, up to 16×16), and pieces too big for the board save with a red flag (`memory:flagged`) and never spawn.
 3. `fs`: annotations rendering + size accounting.
 4. `persistence`: localStorage machine tier + run tier, versioned save.
 5. `engine/score`: `Score` abstraction + number formatting (number-backed for now). Can come earlier; it's independent.

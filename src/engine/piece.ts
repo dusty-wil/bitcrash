@@ -1,12 +1,14 @@
 import type { ActivePiece, CellOffset, PieceDef } from '../types';
+import { cellBounds, fitsBoard, normalizeCells } from '../core/geometry';
 import type { Grid } from './grid';
 
 /** Wall-kick offsets tried, in order, when a rotation doesn't fit in place. */
 const KICKS = [0, -1, 1, -2, 2];
 
+/** Shapes may have gaps and may be any size up to the schema's limit; cells are normalized to start at (0, 0). */
 export function createPiece(def: PieceDef, corruptChance: number, cols: number): ActivePiece {
-    const cells = def.cells.map(([x, y]): CellOffset => [x, y]);
-    const width = Math.max(...cells.map(([x]) => x)) + 1;
+    const cells = normalizeCells(def.cells);
+    const { width } = cellBounds(cells);
     return {
         name: def.name,
         color: def.color,
@@ -18,15 +20,21 @@ export function createPiece(def: PieceDef, corruptChance: number, cols: number):
     };
 }
 
-/** Uniform pick from the catalog. Returns null for an empty catalog (reachable once the player can edit pieces.js). */
-export function randomDef(catalog: PieceDef[]): PieceDef | null {
-    if (catalog.length === 0) return null;
-    return catalog[Math.floor(Math.random() * catalog.length)] ?? null;
+/**
+ * Uniform pick from the pieces that can actually spawn on a cols×rows board.
+ * Pieces too big for the board are skipped (memory flags them when they're saved).
+ * Returns null when nothing fits, which ends the run.
+ */
+export function randomDef(catalog: readonly PieceDef[], cols: number, rows: number): PieceDef | null {
+    const spawnable = catalog.filter(d => fitsBoard(d.cells, cols, rows));
+    if (spawnable.length === 0) return null;
+    return spawnable[Math.floor(Math.random() * spawnable.length)] ?? null;
 }
 
 /** Rotate 90° clockwise inside the piece's bounding box. Cell order is preserved, so the glitched index follows its cell. */
 export function rotateCells(cells: CellOffset[]): CellOffset[] {
-    const maxY = Math.max(...cells.map(([, y]) => y));
+    const { minY, height } = cellBounds(cells);
+    const maxY = minY + height - 1;
     return cells.map(([x, y]): CellOffset => [maxY - y, x]);
 }
 

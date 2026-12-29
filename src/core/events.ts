@@ -1,5 +1,5 @@
 import type { CellOffset, ClearedRow, Stats, GameStatus } from '../types';
-import type { DeniedRecord, WriteRecord } from './memory';
+import type { DeniedRecord, FlagRecord, WriteRecord } from './memory';
 
 /** Every cross-module event, with its payload. Add new events here first. */
 export interface EventMap {
@@ -19,6 +19,8 @@ export interface EventMap {
     'memory:meta': WriteRecord;
     /** A change was refused: no permission, or it failed validation. Nothing was changed. */
     'memory:denied': DeniedRecord;
+    /** A change went through but is suspicious: it can never work as intended (e.g. a piece too big to spawn). The daemon counts these. */
+    'memory:flagged': FlagRecord;
 }
 
 type Handler<T> = (payload: T) => void;

@@ -1,3 +1,4 @@
+import JSON5 from 'json5';
 import { memory, type FileName } from '../core/memory';
 
 /**
@@ -79,7 +80,54 @@ export function formatLong(entries: LongEntry[]): string[] {
     );
 }
 
-/** A file's contents as the player reads it. */
+/** A file's contents as the player reads (and edits) it. */
 export function fileText(name: FileName): string {
-    return `export default ${JSON.stringify(memory.read(name), null, 2)};`;
+    return `export default ${formatValue(memory.read(name), '')};\n`;
+}
+
+const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const isPrimitive = (v: unknown) => v === null || typeof v !== 'object';
+/** Arrays short enough to read on one line: numbers, strings, or arrays of those (piece cells). */
+const isFlat = (v: unknown[]) => v.every(x => isPrimitive(x) || (Array.isArray(x) && x.every(isPrimitive)));
+
+/** JS-flavoured pretty printer: unquoted keys, flat arrays on one line, 4-space indent. Output is valid JSON5. */
+export function formatValue(v: unknown, indent: string): string {
+    const inner = `${indent}    `;
+    if (Array.isArray(v)) {
+        if (v.length === 0) return '[]';
+        if (isFlat(v)) return `[${v.map(x => formatValue(x, '')).join(', ')}]`;
+        return `[\n${v.map(x => inner + formatValue(x, inner)).join(',\n')}\n${indent}]`;
+    }
+    if (v !== null && typeof v === 'object') {
+        const entries = Object.entries(v);
+        if (entries.length === 0) return '{}';
+        const lines = entries.map(([k, x]) => `${inner}${IDENT.test(k) ? k : JSON.stringify(k)}: ${formatValue(x, inner)}`);
+        return `{\n${lines.join(',\n')}\n${indent}}`;
+    }
+    return JSON.stringify(v) ?? 'null';
+}
+
+export class FileParseError extends Error {
+    constructor(readonly line: number, readonly column: number, readonly detail: string) {
+        super(`${line}:${column}: ${detail}`);
+    }
+}
+
+/**
+ * Parse the text the player saved back into data. Accepts what `fileText` prints, with or
+ * without the `export default … ;` wrapper, plus JSON5 niceties (comments, trailing commas,
+ * unquoted keys, single quotes). Never evaluates code. Line/column numbers match the buffer.
+ */
+export function parseFileText(text: string): unknown {
+    // Blank out the wrapper with spaces of the same length so error positions stay true.
+    const cleaned = text
+        .replace(/\bexport\s+default\b/, m => m.replace(/\S/g, ' '))
+        .replace(/;(\s*)$/, ' $1');
+    try {
+        return JSON5.parse(cleaned);
+    } catch (err) {
+        const e = err as { lineNumber?: number; columnNumber?: number; message?: string };
+        const detail = (e.message ?? 'syntax error').replace(/^JSON5:\s*/, '').replace(/\s+at \d+:\d+$/, '');
+        throw new FileParseError(e.lineNumber ?? 1, e.columnNumber ?? 1, detail);
+    }
 }
