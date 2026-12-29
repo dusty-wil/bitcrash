@@ -59,5 +59,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
     // Dev-only handle for poking at state from the browser console.
-    Object.assign(window, { bitcrash: { game, memory, terminal, bus } });
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board } });
 }

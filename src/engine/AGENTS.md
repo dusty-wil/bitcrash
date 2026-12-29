@@ -3,7 +3,7 @@
 The rules of play. **No DOM, no canvas, no terminal.** The engine changes state and emits events; everything visible reacts to those events.
 
 - `game.ts`: `Game` owns runtime state (grid, active and next piece, stats, status) and the lifecycle (start / pause / over). Gravity uses an accumulator driven by `update(dtMs)` from the frame loop in `main.ts`. There are no timers to reset when speed changes.
-- `grid.ts`: `Grid`: settled cells, collision (`fits`), landing row (`dropY`), `lock`, `clearFullRows`.
+- `grid.ts`: `Grid`: settled cells, collision (`fits`), landing row (`dropY`), `lock`, `clearFullRows`. `version` bumps on every change to settled cells (the board renderer caches against it), so mutate cells only through these methods.
 - `piece.ts`: pure functions: spawn a piece from a def, random pick, rotation with simple wall kicks, glitch-cell position.
 - `scoring.ts`: pure functions: line points, level from lines, gravity for level.
 - `input.ts`: keyboard → `Game` methods. The only place key bindings live. Ignores input while the terminal has the keyboard.

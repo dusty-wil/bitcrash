@@ -9,14 +9,42 @@ export interface BlockStyle {
     alpha?: number;
 }
 
-export function drawBlock(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, style: BlockStyle): void {
-    const px = x * size;
-    const py = y * size;
-    const alpha = style.alpha ?? 1;
-    const solid = alpha > 0.5;
+/** Room around a sprite for the glow to bleed into, in design pixels (≥ shadowBlur). */
+const SPRITE_PAD = 14;
+const MAX_SPRITES = 256;
+const sprites = new Map<string, HTMLCanvasElement>();
 
+/**
+ * Neon block. shadowBlur is expensive at high pixel density, so each distinct block
+ * (color, glow, size, device scale) is painted once into a sprite and blitted after that.
+ */
+export function drawBlock(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, style: BlockStyle): void {
+    const alpha = style.alpha ?? 1;
+    const k = ctx.getTransform().a;
+    const key = `${style.color}|${style.glow ?? ''}|${alpha > 0.5}|${size}|${k}`;
+    let sprite = sprites.get(key);
+    if (!sprite) {
+        if (sprites.size >= MAX_SPRITES) sprites.clear();
+        sprite = document.createElement('canvas');
+        sprite.width = sprite.height = Math.ceil((size + SPRITE_PAD * 2) * k);
+        const sctx = sprite.getContext('2d');
+        if (!sctx) return;
+        sctx.setTransform(k, 0, 0, k, SPRITE_PAD * k, SPRITE_PAD * k);
+        paintBlock(sctx, 0, 0, size, { ...style, alpha: 1 }, alpha > 0.5);
+        sprites.set(key, sprite);
+    }
+    const dim = sprite.width / k;
     ctx.save();
     ctx.globalAlpha = alpha;
+    ctx.drawImage(sprite, x * size - SPRITE_PAD, y * size - SPRITE_PAD, dim, dim);
+    ctx.restore();
+}
+
+function paintBlock(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, style: BlockStyle, solid: boolean): void {
+    const px = x * size;
+    const py = y * size;
+
+    ctx.save();
 
     if (solid && style.glow) {
         ctx.shadowColor = `rgba(${style.glow}, 0.6)`;

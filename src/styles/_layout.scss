@@ -7,8 +7,6 @@
     align-items: flex-start;
     position: relative;
     z-index: 1;
-    // faint chromatic fringe, like a slightly misconverged tube
-    filter: drop-shadow(u(0.8) 0 rgba($magenta, 0.35)) drop-shadow(u(-0.8) 0 rgba($cyan, 0.3));
 
     &.glitch-burst {
         animation: glitchBurst 0.4s steps(5, end);
@@ -20,6 +18,9 @@
     flex-direction: column;
     gap: u(16);
     width: u(160);
+    // Faint chromatic fringe, like a slightly misconverged tube. Kept off the board:
+    // a filter over a canvas that redraws every frame is re-run every frame.
+    filter: drop-shadow(u(0.8) 0 rgba($magenta, 0.35)) drop-shadow(u(-0.8) 0 rgba($cyan, 0.3));
 }
 
 .panel-box {

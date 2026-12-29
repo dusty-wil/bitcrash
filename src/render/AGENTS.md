@@ -11,6 +11,15 @@ Everything the player sees outside the terminal. **Read-only views:** renderers 
 
 Everything redraws every frame from the loop in `main.ts`. That keeps glitches animating and means nothing has to remember to call `render()`.
 
+## Performance
+
+Canvases run at UI scale × devicePixelRatio (often 900×1800 for the board), and `shadowBlur` is very expensive at that size. Drawing ~170 glowing blocks directly cost ~7ms a frame. The frame rate held, but input lag grew as the stack filled. Two caches keep a frame under 0.5ms:
+
+- `drawBlock` paints each distinct block (color, glow, size, device scale) once into a sprite and blits it after that.
+- `BoardRenderer` draws background, grid lines and settled cells into an offscreen layer, rebuilt only when `grid.version`, the grid instance, the canvas size or `blockSize` changes.
+
+Keep `shadowBlur` and CSS `filter` out of anything drawn per cell per frame. Transient effects (a handful of cells for a few hundred ms) are fine.
+
 Colors come from `theme.ts`, which mirrors `styles/_palette.scss`. Don't hardcode new colors here. Add them to both.
 
 Visual language: neon glow means alive. Low alpha means a projection (the ghost). Scanlines and chromatic split mean corrupted. Dim scanlines mean dead.

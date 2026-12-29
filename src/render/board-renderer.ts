@@ -1,4 +1,5 @@
 import type { Game } from '../engine/game';
+import type { Grid } from '../engine/grid';
 import { memory } from '../core/memory';
 import { THEME } from '../theme';
 import { drawBlock, drawGhostBlock, drawGlitchBlock, drawSpentBlock } from './blocks';
@@ -8,11 +9,17 @@ import { fitCanvas } from './viewport';
 /** Draws the playfield: background, grid lines, settled cells, ghost, active piece, effects. Read-only view of Game. */
 export class BoardRenderer {
     private ctx: CanvasRenderingContext2D;
+    private layer = document.createElement('canvas');
+    private layerCtx: CanvasRenderingContext2D;
+    private layerGrid: Grid | null = null;
+    private layerKey = '';
 
     constructor(readonly canvas: HTMLCanvasElement, private game: Game, private effects: Effects) {
         const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('2D canvas not supported');
+        const layerCtx = this.layer.getContext('2d');
+        if (!ctx || !layerCtx) throw new Error('2D canvas not supported');
         this.ctx = ctx;
+        this.layerCtx = layerCtx;
         this.fit();
     }
 
@@ -32,8 +39,7 @@ export class BoardRenderer {
 
     render(now: number): void {
         this.fit();
-        this.drawBackground();
-        this.drawSettled();
+        this.drawStatic();
         this.drawGhost();
         this.drawActive();
         this.effects.draw(this.ctx, this.blockSize, this.game.grid.cols, now);
@@ -45,8 +51,29 @@ export class BoardRenderer {
         fitCanvas(this.canvas, this.ctx, this.game.grid.cols * size, this.game.grid.rows * size);
     }
 
-    private drawBackground(): void {
-        const { ctx } = this;
+    /**
+     * Background, grid lines and settled cells change only when a piece locks or rows clear,
+     * so they're drawn into an offscreen layer and blitted each frame.
+     */
+    private drawStatic(): void {
+        const { canvas, ctx, game } = this;
+        const key = `${game.grid.version}|${canvas.width}x${canvas.height}|${this.blockSize}`;
+        if (this.layerGrid !== game.grid || this.layerKey !== key) {
+            this.layerGrid = game.grid;
+            this.layerKey = key;
+            this.layer.width = canvas.width;
+            this.layer.height = canvas.height;
+            this.layerCtx.setTransform(ctx.getTransform());
+            this.drawBackground(this.layerCtx);
+            this.drawSettled(this.layerCtx);
+        }
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(this.layer, 0, 0);
+        ctx.restore();
+    }
+
+    private drawBackground(ctx: CanvasRenderingContext2D): void {
         const size = this.blockSize;
         const { cols, rows } = this.game.grid;
         const w = cols * size;
@@ -73,15 +100,15 @@ export class BoardRenderer {
         ctx.stroke();
     }
 
-    private drawSettled(): void {
+    private drawSettled(ctx: CanvasRenderingContext2D): void {
         const size = this.blockSize;
         const { grid } = this.game;
         for (let y = 0; y < grid.rows; y++) {
             for (let x = 0; x < grid.cols; x++) {
                 const cell = grid.at(x, y);
                 if (!cell) continue;
-                if (cell.spent) drawSpentBlock(this.ctx, x, y, size, cell.color);
-                else drawBlock(this.ctx, x, y, size, { color: cell.color, glow: cell.glow });
+                if (cell.spent) drawSpentBlock(ctx, x, y, size, cell.color);
+                else drawBlock(ctx, x, y, size, { color: cell.color, glow: cell.glow });
             }
         }
     }

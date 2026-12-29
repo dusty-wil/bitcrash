@@ -3,6 +3,8 @@ import type { ActivePiece, CellOffset, ClearedRow, LockedCell } from '../types';
 /** The board: settled cells, collision, and line clearing. Knows nothing about timing, score, or rendering. */
 export class Grid {
     readonly cells: (LockedCell | null)[][];
+    /** Bumped whenever settled cells change, so views can cache what they draw from them. */
+    version = 0;
 
     constructor(readonly cols: number, readonly rows: number) {
         this.cells = Array.from({ length: rows }, () => Array<LockedCell | null>(cols).fill(null));
@@ -31,6 +33,7 @@ export class Grid {
 
     /** Write a piece into the board. A glitched cell becomes spent (inert). */
     lock(piece: ActivePiece): void {
+        this.version++;
         piece.cells.forEach(([cx, cy], i) => {
             const x = cx + piece.x;
             const y = cy + piece.y;
@@ -54,7 +57,10 @@ export class Grid {
             return !full;
         });
         const empty = cleared.map(() => Array<LockedCell | null>(this.cols).fill(null));
-        this.cells.splice(0, this.rows, ...empty, ...kept);
+        if (cleared.length > 0) {
+            this.cells.splice(0, this.rows, ...empty, ...kept);
+            this.version++;
+        }
         return cleared;
     }
 }
