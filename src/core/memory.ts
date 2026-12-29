@@ -1,6 +1,6 @@
 import type { PieceDef, Rules } from '../types';
 import { bus } from './events';
-import { applyOp, PatchError, type Op, type Path } from './diff';
+import { applyOp, deepEqual, PatchError, type Op, type Path } from './diff';
 import { fitIssues, isPieces, isRules, piecesIssues, rulesIssues, ValidationError, type Issue } from './schema';
 
 /**
@@ -70,7 +70,12 @@ export interface FileMeta {
 
 // ---- change records ----------------------------------------------------------
 
-export type ChangeKind = 'write' | 'insert' | 'delete' | 'replace' | 'chmod' | 'chown';
+/**
+ * `tamper` is not something any code path does: it's recorded when a save is loaded whose
+ * contents don't match what its own log says happened (see `verify` / `restore`). Its
+ * `before` is what the log explains, its `after` what was actually there.
+ */
+export type ChangeKind = 'write' | 'insert' | 'delete' | 'replace' | 'chmod' | 'chown' | 'tamper';
 
 const KIND: Record<Op['op'], ChangeKind> = { set: 'write', insert: 'insert', delete: 'delete' };
 
@@ -110,6 +115,38 @@ export interface ApplyResult {
     warnings: Issue[];
 }
 
+/** A file's contents and ownership: what the log can replay and `verify` compares. */
+export interface FileState {
+    data: unknown;
+    owner: string;
+    group: string;
+    mode: number;
+}
+
+/** Plain-JSON form of memory, for saving. Dates are epoch ms. */
+export interface MemorySnapshot {
+    files: Partial<Record<FileName, { data: unknown; meta: Omit<FileMeta, 'mtime'> & { mtime: number } }>>;
+    /** The state the oldest log record applies to. Baseline + log replayed = current. */
+    baseline: Partial<Record<FileName, FileState>>;
+    log: (Omit<WriteRecord, 'at'> & { at: number })[];
+}
+
+export interface RestoreReport {
+    /** Files loaded from the save. */
+    restored: FileName[];
+    /** Files whose saved contents failed validation; the defaults were kept. */
+    rejected: FileName[];
+    /** Files whose state doesn't match their log: edited outside the game. Kept, and logged as `tamper`. */
+    tampered: FileName[];
+}
+
+export interface TamperRecord {
+    files: FileName[];
+    at: Date;
+    /** Where it was found: loading a save, or a live check. */
+    when: 'restore' | 'check';
+}
+
 export class PermissionError extends Error {
     constructor(readonly file: FileName) {
         super(`${file}: Permission denied`);
@@ -131,11 +168,14 @@ interface Entry<K extends FileName> {
 export class Memory {
     private files = new Map<FileName, Entry<FileName>>();
     private _log: WriteRecord[] = [];
+    /** The state the oldest log record applies to. Rolled forward as old records fall off the log. */
+    private baseline = new Map<FileName, FileState>();
 
     /** Create a file. Defaults are validated too: a broken default is a bug, not a hack. */
     define<K extends FileName>(name: K, data: FileMap[K], meta: Partial<FileMeta> = {}): void {
         const copy = structuredClone(data);
         this.validate(name, copy);
+        this.baseline.set(name, { data: deepFreeze(structuredClone(copy)), owner: meta.owner ?? 'sys', group: meta.group ?? PLAYER_USER, mode: meta.mode ?? 0o664 });
         this.files.set(name, {
             data: deepFreeze(copy),
             meta: {
@@ -267,6 +307,102 @@ export class Memory {
         return this.hasBit(name, as, 0o2);
     }
 
+    // ---- integrity & saving -----------------------------------------------------
+
+    /**
+     * Replay the baseline + log and compare with what memory actually holds. Every legitimate
+     * change goes through the log, so a mismatch means something went around the gateway:
+     * an edited save file, or a debugger. Returns the files that don't match.
+     */
+    verify(): FileName[] {
+        const replayed = this.replayed();
+        return this.list().filter(name => {
+            const want = replayed.get(name);
+            const have = this.state(name);
+            return !want || !sameState(want, have);
+        });
+    }
+
+    /**
+     * Run `verify` and, if anything was edited outside the game, keep the edited state but
+     * record it: one `tamper` record per file (before = what the log explains, after = what's
+     * there), and a `memory:tampered` event. In a hacking game the hack stands; it just isn't hidden.
+     */
+    check(when: TamperRecord['when'] = 'check'): FileName[] {
+        const tampered = this.verify();
+        if (tampered.length === 0) return [];
+        const replayed = this.replayed();
+        const at = new Date();
+        for (const name of tampered) {
+            this.record({ kind: 'tamper', file: name, path: [], actor: 'player', user: 'unknown', at, before: snapshot(replayed.get(name)), after: snapshot(this.state(name)) });
+        }
+        bus.emit('memory:tampered', { files: tampered, at, when });
+        return tampered;
+    }
+
+    snapshot(): MemorySnapshot {
+        const files: MemorySnapshot['files'] = {};
+        const baseline: MemorySnapshot['baseline'] = {};
+        for (const name of this.list()) {
+            const { data, meta } = this.entry(name);
+            files[name] = { data, meta: { ...meta, mtime: meta.mtime.getTime() } };
+            baseline[name] = this.baseline.get(name);
+        }
+        return structuredClone({ files, baseline, log: this._log.map(r => ({ ...r, at: r.at.getTime() })) });
+    }
+
+    /**
+     * Load a saved snapshot over the defined defaults. Garbage is never fatal: a file that fails
+     * validation keeps its default, malformed log records are dropped. Then `check('restore')`
+     * looks for edits made to the save outside the game.
+     */
+    restore(snap: unknown): RestoreReport {
+        const report: RestoreReport = { restored: [], rejected: [], tampered: [] };
+        if (!isObject(snap)) return report;
+        const files = isObject(snap.files) ? snap.files : {};
+        const baseline = isObject(snap.baseline) ? snap.baseline : {};
+
+        for (const name of this.list()) {
+            const saved = files[name];
+            if (!isObject(saved)) continue;
+            if (SCHEMAS[name].issues(saved.data).length > 0) {
+                report.rejected.push(name);
+                continue;
+            }
+            const entry = this.entry(name);
+            entry.data = deepFreeze(structuredClone(saved.data)) as FileMap[FileName];
+            entry.meta = restoreMeta(saved.meta, entry.meta);
+            report.restored.push(name);
+
+            const base = baseline[name];
+            if (isFileState(base) && SCHEMAS[name].issues(base.data).length === 0) {
+                this.baseline.set(name, { ...base, data: deepFreeze(structuredClone(base.data)) });
+            }
+        }
+
+        const log = Array.isArray(snap.log) ? snap.log : [];
+        this._log = log
+            .filter(isRecordLike)
+            .filter(r => this.has(r.file))
+            .slice(-LOG_LIMIT)
+            .map(r => Object.freeze({ ...r, at: new Date(r.at), path: [...r.path], before: snapshot(r.before), after: snapshot(r.after) }) as WriteRecord);
+
+        report.tampered = this.check('restore');
+        return report;
+    }
+
+    private state(name: FileName): FileState {
+        const { data, meta } = this.entry(name);
+        return { data, owner: meta.owner, group: meta.group, mode: meta.mode };
+    }
+
+    private replayed(): Map<FileName, FileState> {
+        const states = new Map<FileName, FileState>();
+        for (const [name, st] of this.baseline) states.set(name, { ...st, data: structuredClone(st.data) });
+        for (const r of this._log) replay(states, r);
+        return states;
+    }
+
     // ---- internals -----------------------------------------------------------
 
     /** Unix check: root passes; else owner bits, else group bits, else other bits. */
@@ -317,7 +453,10 @@ export class Memory {
     private record(r: WriteRecord): WriteRecord {
         const frozen = Object.freeze(r);
         this._log.push(frozen);
-        if (this._log.length > LOG_LIMIT) this._log.splice(0, this._log.length - LOG_LIMIT);
+        if (this._log.length > LOG_LIMIT) {
+            // Records about to fall off are folded into the baseline, so replay still works.
+            for (const old of this._log.splice(0, this._log.length - LOG_LIMIT)) replay(this.baseline, old);
+        }
         return frozen;
     }
 
@@ -325,6 +464,79 @@ export class Memory {
         const e = this.files.get(name);
         if (!e) throw new Error(`${name}: No such file or directory`);
         return e as Entry<K>;
+    }
+}
+
+const KINDS = new Set<ChangeKind>(['write', 'insert', 'delete', 'replace', 'chmod', 'chown', 'tamper']);
+
+function isObject(v: unknown): v is Record<string, unknown> {
+    return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isFileState(v: unknown): v is FileState {
+    return isObject(v) && typeof v.owner === 'string' && typeof v.group === 'string' && typeof v.mode === 'number' && 'data' in v;
+}
+
+function isRecordLike(v: unknown): v is Omit<WriteRecord, 'at'> & { at: number } {
+    return (
+        isObject(v) &&
+        KINDS.has(v.kind as ChangeKind) &&
+        typeof v.file === 'string' &&
+        Array.isArray(v.path) &&
+        typeof v.actor === 'string' &&
+        typeof v.user === 'string' &&
+        typeof v.at === 'number'
+    );
+}
+
+function restoreMeta(saved: unknown, fallback: FileMeta): FileMeta {
+    if (!isObject(saved)) return fallback;
+    return {
+        owner: typeof saved.owner === 'string' ? saved.owner : fallback.owner,
+        group: typeof saved.group === 'string' ? saved.group : fallback.group,
+        mode: typeof saved.mode === 'number' ? saved.mode & 0o777 : fallback.mode,
+        mtime: typeof saved.mtime === 'number' ? new Date(saved.mtime) : fallback.mtime,
+        lastWriter: saved.lastWriter === 'player' || saved.lastWriter === 'daemon' || saved.lastWriter === 'sys' ? saved.lastWriter : fallback.lastWriter,
+    };
+}
+
+function sameState(a: FileState, b: FileState): boolean {
+    return a.owner === b.owner && a.group === b.group && a.mode === b.mode && deepEqual(a.data, b.data);
+}
+
+/** Apply one logged change to a set of file states. A record that can't apply leaves the state alone (verify then flags it). */
+function replay(states: Map<FileName, FileState>, r: WriteRecord): void {
+    const st = states.get(r.file);
+    if (!st) return;
+    try {
+        switch (r.kind) {
+            case 'write':
+                st.data = applyOp(st.data, { op: 'set', path: r.path, value: r.after }).root;
+                break;
+            case 'insert':
+                st.data = applyOp(st.data, { op: 'insert', path: r.path, value: r.after }).root;
+                break;
+            case 'delete':
+                st.data = applyOp(st.data, { op: 'delete', path: r.path }).root;
+                break;
+            case 'replace':
+                st.data = structuredClone(r.after);
+                break;
+            case 'chmod':
+                st.mode = Number(r.after);
+                break;
+            case 'chown': {
+                const [owner, group] = String(r.after).split(':');
+                if (owner) st.owner = owner;
+                if (group) st.group = group;
+                break;
+            }
+            case 'tamper':
+                if (isFileState(r.after)) Object.assign(st, structuredClone(r.after));
+                break;
+        }
+    } catch {
+        // Unreplayable record: leave the state; verify will report the file.
     }
 }
 

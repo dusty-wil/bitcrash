@@ -43,3 +43,24 @@ Per-file validators that return every issue with a path (`[3].cells[0]: expected
 The handle typed at `login:` plus a **random** local id (`crypto.randomUUID`), in localStorage under `bitcrash.profile`, with the previous login's time and host for the `Last login` line. Deliberately not derived from device details: that's fingerprinting, it breaks on browser updates, and browsers fight it. Restoring after cleared site data is the session key's job (plan §2.3). Storage that throws or holds garbage is ignored, never fatal.
 
 Handles follow `useradd`'s rules (lowercase, starts with a letter or `_`, ≤16). `root`, `daemon`, `sys`, `nobody` already exist: trying one gets `Login incorrect`. A good thing for the daemon to remember.
+
+## Integrity: baseline, replay, verify
+
+Memory keeps a **baseline** (the state the oldest log record applies to) alongside the log; when old records fall off, they're folded into the baseline. So *baseline + log replayed = current*, always, for every legitimate change.
+
+- `memory.verify()` replays and compares (contents, owner, group, mode). A mismatch means something went around the gateway: an edited save, a debugger.
+- `memory.check()` does that and, for each mismatched file, **keeps the edited state** and records a `tamper` log record (`before` = what the log explains, `after` = what's there) plus a `memory:tampered` event. In a hacking game the hack stands; it just isn't hidden. After that the log explains the file again, so it's reported once.
+- `memory.snapshot()` / `memory.restore(snap)`: plain-JSON form for saving. Restore never throws on garbage: invalid file contents keep their defaults (`rejected`), malformed log records are dropped, then `check('restore')` runs.
+
+## persistence.ts: save tiers
+
+Two keys in localStorage (the profile is a third, `bitcrash.profile`):
+
+- **machine** (`bitcrash.machine`): memory snapshot (files, metadata, log, baseline), terminal history, incidents. Survives runs. Saved, debounced, on `memory:write` / `memory:meta` / `memory:tampered` / `terminal:command`.
+- **run** (`bitcrash.run`): the run in progress plus a checksum (FNV-1a of the run + profile id). Saved at each piece spawn and on pause; cleared on game over. A run whose checksum fails **still loads**, but fires `run:tampered`.
+- `flush()` saves both now; `main.ts` calls it on `visibilitychange` (hidden) and `pagehide`.
+- **Incidents** (`persistence.history`): `files-tampered`, `files-rejected`, `run-tampered`, `run-rejected`, kept in the machine save. The daemon's (and a future leaderboard's) evidence.
+- `encode`/`decode` keep `Infinity`/`NaN`. Plain JSON would turn an overflowed score into `null` and drop the run.
+- `SAVE_VERSION`: bump on incompatible format changes; old saves are then ignored, not misread.
+- Integrity, not security: anything client-side can be forged by someone determined. The point is that naive edits leave evidence.
+- Knows nothing about the game: the run tier goes through `RunSource` (`snapshot` / `restore`).

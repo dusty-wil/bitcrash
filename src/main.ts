@@ -2,6 +2,8 @@ import './styles/main.scss';
 
 import { bus } from './core/events';
 import { memory } from './core/memory';
+import { Persistence } from './core/persistence';
+import { loadProfile } from './core/profile';
 import { DEFAULT_PIECES } from './data/pieces';
 import { DEFAULT_RULES } from './data/rules';
 import { Game } from './engine/game';
@@ -26,19 +28,44 @@ memory.define('rules.js', DEFAULT_RULES);
 
 bindViewport();
 
-const game = new Game();
+// Saves load before anything reads memory: the board size comes from rules.js.
 const terminal = new Terminal();
+let game: Game;
+const persistence = new Persistence({
+    memory,
+    run: { snapshot: () => game.snapshot(), restore: s => game.restore(s) },
+    history: { get: () => terminal.getHistory(), set: lines => terminal.setHistory(lines) },
+    profileId: () => loadProfile()?.id ?? '',
+});
+const machine = persistence.loadMachine();
+if (import.meta.env.DEV && machine && (machine.tampered.length || machine.rejected.length)) {
+    console.warn('[bitcrash] save edited outside the game:', machine);
+}
+
+game = new Game();
+persistence.loadRun();
+persistence.bind();
+// Page closing or hidden: save both tiers now rather than trust a debounce.
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && persistence.flush());
+window.addEventListener('pagehide', () => persistence.flush());
 const effects = new Effects(document.querySelector('.board-container') as HTMLElement, document.querySelector('.game-wrapper') as HTMLElement);
 const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCanvasElement, game, effects);
 const next = new NextRenderer(document.getElementById('next-canvas') as HTMLCanvasElement, game);
 
-bindHud({ onStart: () => game.start() });
+// Start resumes a restored run if there is one; New (and Restart) always begin fresh.
+bindHud({ onStart: () => (game.resumable ? game.resume() : game.start()), onNew: () => game.start() });
+// A restored run announced its stats before the HUD existed; show them now.
+bus.emit('stats:changed', { stats: game.stats });
 
 // The start screen is a login. The handle becomes the player's shell user (dusty@bitcra.sh).
 const startOverlay = document.getElementById('start-overlay') as HTMLElement;
 const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
 const transmission = new Transmission(document.getElementById('start-transmission') as HTMLElement);
-void runIntro(transmission, startBtn, { onLogin: handle => session.login(handle) });
+void runIntro(transmission, startBtn, {
+    onLogin: handle => session.login(handle),
+    resume: game.resumable ? { ...game.stats } : null,
+    newBtn: document.getElementById('new-btn') as HTMLButtonElement,
+});
 
 // While the start screen is up: any key or click hurries the typing; Enter starts once it's ready.
 const onStartScreen = () => !startOverlay.classList.contains('hidden');
@@ -82,5 +109,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
     // Dev-only handle for poking at state from the browser console.
-    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session } });
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session, persistence } });
 }

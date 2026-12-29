@@ -30,11 +30,14 @@ function setNumber(el: HTMLElement, n: number): void {
 }
 
 export interface HudActions {
+    /** Start, or resume a restored run. */
     onStart: () => void;
+    /** Always a fresh run (New on the start screen, Restart after game over). */
+    onNew: () => void;
 }
 
 /** DOM side panels and overlays. Purely reactive: listens to events, never reads game internals. */
-export function bindHud({ onStart }: HudActions): void {
+export function bindHud({ onStart, onNew }: HudActions): void {
     const score = byId('score');
     const level = byId('level');
     const lines = byId('lines');
@@ -83,5 +86,6 @@ export function bindHud({ onStart }: HudActions): void {
     });
 
     byId('start-btn').addEventListener('click', onStart);
-    byId('restart-btn').addEventListener('click', onStart);
+    byId('restart-btn').addEventListener('click', onNew);
+    byId('new-btn').addEventListener('click', onNew);
 }

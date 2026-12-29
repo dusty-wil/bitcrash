@@ -1,10 +1,16 @@
 import { checkHandle, createProfile, loadProfile, recordLogin, saveProfile } from '../core/profile';
 import { hostTag, loginTime, readHost } from './host';
+import type { Stats } from '../types';
+import { formatNumber } from './format';
 import type { Transmission } from './transmission';
 
 export interface IntroOptions {
     /** Called once the player is logged in, before the Start button appears. */
     onLogin: (handle: string) => void;
+    /** A run restored from the save, waiting to be resumed. */
+    resume?: Stats | null;
+    /** Shown next to Resume when there's a run to resume. */
+    newBtn?: HTMLElement;
 }
 
 /**
@@ -15,7 +21,7 @@ export interface IntroOptions {
  * may suggest it knows more than a login banner would. (Later, a Last login the player
  * never made is one of its tells.)
  */
-export async function runIntro(tx: Transmission, startBtn: HTMLElement, { onLogin }: IntroOptions): Promise<void> {
+export async function runIntro(tx: Transmission, startBtn: HTMLElement, { onLogin, resume, newBtn }: IntroOptions): Promise<void> {
     startBtn.classList.add('pending');
     const host = readHost();
     let profile = loadProfile();
@@ -41,8 +47,14 @@ export async function runIntro(tx: Transmission, startBtn: HTMLElement, { onLogi
     } else {
         await tx.type(`${host.os} · ${host.browser} · ${host.timeZone}`, { className: 'dim', cps: 90, hold: 500 });
     }
+    if (resume) {
+        await tx.type(`session restored: level ${formatNumber(resume.level)} · score ${formatNumber(resume.score)}`, { className: 'dim', cps: 90, hold: 300 });
+        startBtn.textContent = 'Resume';
+    }
     await tx.type(`ready to play, ${updated.handle}.`, { hold: 200 });
-    startBtn.classList.remove('pending');
-    startBtn.classList.add('ready');
+    for (const btn of resume && newBtn ? [startBtn, newBtn] : [startBtn]) {
+        btn.classList.remove('pending', 'hidden');
+        btn.classList.add('ready');
+    }
     startBtn.focus();
 }

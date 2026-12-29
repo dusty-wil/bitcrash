@@ -190,3 +190,21 @@ button.play-btn.ready {
     60% { opacity: 0.2; }
     100% { opacity: 1; }
 }
+
+.start-actions {
+    display: flex;
+    gap: u(14);
+    align-items: center;
+}
+
+button.play-btn.hidden {
+    display: none;
+}
+
+// The quieter choice next to Resume: same shape, dimmer.
+button.play-btn.secondary {
+    padding: u(14) u(26);
+    border-color: rgba($cyan, 0.4);
+    color: rgba($cyan, 0.7);
+    box-shadow: none;
+}

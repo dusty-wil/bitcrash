@@ -155,6 +155,16 @@ So make it something the player keeps, as fiction:
 
 A real server account (sync across machines) only makes sense if this goes to Steam, where Steam Cloud does it for free. Out of scope until then.
 
+### 2.4 Online leaderboard (day 2)
+
+The carrot for breaking the score: see other people's absurd numbers. Scores are computed client-side, so **in a game about hacking, the leaderboard will be hacked.** Don't fight that; make it the content. Show *how* each score was reached:
+
+- **clean**: no player writes to scoring files, no incidents
+- **hacked**: reached through the terminal (the write log shows what was changed, and the leaderboard can show it: "linePoints[4] = 1e300")
+- **forged**: the save was edited outside the game (`tamper` records, `run-tampered`)
+
+What's already in place for it: the write log, tamper records, the run checksum and incidents. What it will need: a submission that carries the run's log (or a summary), a server, and some rate limiting. The labels are self-reported evidence, not proof; a determined forger can fake "clean". That's fine, as long as faking it takes real work.
+
 ---
 
 ## 3. The daemon's eyes
@@ -311,7 +321,7 @@ Implementation notes: hardening level lives in file metadata (`FileMeta.attrs`, 
 1. ✅ `memory`: shape validation, frozen reads, safety clamps in `Grid`/`Game`, `memory:meta`, credentials, write log. Add Vitest. **Stops the freeze.** (Reads are frozen in every build, not only dev: files are tiny and rarely written, so it costs nothing, and dev and prod behave the same.)
 2. ✅ `terminal`: JSON5 parse + diff → per-path writes, `edit`/`nano`/`vi` editor, footer errors. Also: weird piece shapes (gaps, up to 16×16), and pieces too big for the board save with a red flag (`memory:flagged`) and never spawn.
 3. `fs`: annotations rendering + size accounting.
-4. `persistence`: localStorage machine tier + run tier, versioned save.
+4. ✅ `persistence`: localStorage machine tier + run tier, versioned save. Plus the integrity layer detection needs: a baseline that rolls forward as the log is trimmed, `memory.verify()` / `check()` (replay and compare), `tamper` records, a run checksum, and incidents. Edited saves still load; the edit is recorded.
 5. `engine/score`: `Score` abstraction + number formatting (number-backed for now). Can come earlier; it's independent.
 6. `daemon`: telemetry + heat/suspicion + territory levels in metadata + `decide()` returning nothing yet. It watches, and does nothing yet.
 7. Swap files, session key.
