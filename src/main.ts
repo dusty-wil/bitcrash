@@ -14,6 +14,7 @@ import { Effects } from './render/effects';
 import { bindViewport } from './render/viewport';
 import { NextRenderer } from './render/next-renderer';
 import { bindHud } from './render/hud';
+import { Backdrop } from './render/backdrop';
 import { runIntro } from './render/intro';
 import { Transmission } from './render/transmission';
 import { session } from './terminal/session';
@@ -28,6 +29,7 @@ memory.define('pieces.js', DEFAULT_PIECES);
 memory.define('rules.js', DEFAULT_RULES);
 
 bindViewport();
+const backdrop = new Backdrop(byId<HTMLCanvasElement>('backdrop-sky'), byId<HTMLCanvasElement>('backdrop-floor'), () => document.querySelector('.game-wrapper'));
 
 // Saves load before anything reads memory: the board size comes from rules.js.
 const terminal = new Terminal();
@@ -104,11 +106,12 @@ function frame(now: number): void {
     game.update(dt);
     board.render(now);
     next.render();
+    backdrop.render(now);
     requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
     // Dev-only handle for poking at state from the browser console.
-    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session, persistence } });
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session, persistence, backdrop } });
 }

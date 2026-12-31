@@ -23,3 +23,7 @@ $text-muted: #aa88cc;
 // Fonts
 $font-display: 'Orbitron', sans-serif;
 $font-mono: 'Share Tech Mono', 'Courier New', monospace;
+
+// Backdrop (canvas only, see render/backdrop.ts; mirrored in theme.ts)
+$sun-top: #ffe600;
+$sky-low: #2a0038;

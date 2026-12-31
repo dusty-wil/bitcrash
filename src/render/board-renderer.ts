@@ -133,7 +133,7 @@ export class BoardRenderer {
             const x = cx + p.x;
             const y = cy + p.y;
             if (y < 0) return;
-            if (i === p.corrupted) drawGlitchBlock(this.ctx, x, y, size);
+            if (i === p.corrupted) drawGlitchBlock(this.ctx, x, y, size, p.color);
             else drawBlock(this.ctx, x, y, size, { color: p.color, glow: p.glow });
         });
     }

@@ -15,7 +15,7 @@ Rules:
 | `json.ts` | `encodeJson` / `decodeJson`: JSON that keeps `Infinity` and `NaN` |
 | `hash.ts` | `fnv1a`: 32-bit, hex. Change detection, never security |
 | `storage.ts` | `KeyValueStore` and `safeLocalStorage()` (null where storage is missing or throws) |
-| `random.ts` | `rand`, `randomInt`, `pick`, `randomId` |
+| `random.ts` | `rand`, `randomInt`, `pick`, `randomId`, `seededRandom` (repeatable, for procedural art) |
 | `async.ts` | `sleep` |
 | `dom.ts` | `byId` (throws if missing), `retrigger` (restart a class-driven CSS animation) |
 | `unix-time.ts` | `lsTime` ("Dec 28 19:22"), `loginTime` ("Tue Dec 29 11:20:14") |

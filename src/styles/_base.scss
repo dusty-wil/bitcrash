@@ -17,6 +17,25 @@ body {
     overflow: hidden;
 }
 
+// ---- backdrop (render/backdrop.ts) -------------------------------------------
+// Dim on purpose: the board stays the brightest thing on screen.
+
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.55;
+    overflow: hidden;
+
+    canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: block;
+    }
+}
+
 // ---- CRT layer -------------------------------------------------------------
 // One fixed, click-through stack over everything (the terminal included):
 //   .crt          scanlines + vignette, with a faint phosphor flicker

@@ -82,45 +82,100 @@ export function drawGhostBlock(ctx: CanvasRenderingContext2D, x: number, y: numb
     ctx.restore();
 }
 
-/** Live glitched cell: chromatic split, flicker, scanlines, random slice. Re-randomized every frame. */
-export function drawGlitchBlock(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+/**
+ * Live glitched cell. Quiet most of the time, then it stutters.
+ *
+ * At rest: the piece's own color, dimmed and scanlined, with thin magenta/cyan edges
+ * pulling apart by a pixel. Not a beacon: it reads as part of the piece until you look.
+ * In a burst (a few times a second, for a few frames, on a jittery clock): the cell tears
+ * into horizontal bands shifted sideways, dead pixels appear, and now and then it drops
+ * out for a frame. Re-randomized every frame. No shadowBlur: this is drawn every frame.
+ */
+export function drawGlitchBlock(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string, now = performance.now()): void {
     const px = x * size;
     const py = y * size;
-    const jx = (Math.random() - 0.5) * 4;
-    const jy = (Math.random() - 0.5) * 2;
-    const flicker = Math.random() > 0.1 ? 1 : 0.3;
+    const burst = glitchBurst(now, x, y);
+    const inner = size - 2;
 
     ctx.save();
-    ctx.globalAlpha = flicker;
 
-    ctx.fillStyle = `rgba(${THEME.magentaRgb},0.4)`;
-    ctx.fillRect(px - 2 + jx, py + 1 + jy, size - 2, size - 2);
-    ctx.fillStyle = `rgba(${THEME.cyanRgb},0.4)`;
-    ctx.fillRect(px + 3 + jx, py + 1 + jy, size - 2, size - 2);
+    // Dropout: the cell just isn't there for a frame.
+    if (burst > 0.6 && Math.random() < 0.18) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.fillRect(px + 1, py + 1, inner, inner);
+        ctx.restore();
+        return;
+    }
 
-    ctx.fillStyle = '#fff';
-    ctx.globalAlpha = flicker * 0.8;
-    ctx.fillRect(px + 1, py + 1, size - 2, size - 2);
+    // Body: torn into bands. At rest there's one band and no shift.
+    const bands = burst > 0 ? 2 + Math.floor(Math.random() * 4) : 1;
+    let top = py + 1;
+    for (let b = 0; b < bands; b++) {
+        const bottom = b === bands - 1 ? py + 1 + inner : top + Math.max(2, Math.round((inner / bands) * (0.5 + Math.random())));
+        const h = Math.min(bottom, py + 1 + inner) - top;
+        if (h <= 0) break;
+        const shift = burst > 0 ? Math.round((Math.random() - 0.5) * size * 0.35 * burst) : 0;
+        ctx.globalAlpha = 0.55 + Math.random() * 0.15;
+        ctx.fillStyle = color;
+        ctx.fillRect(px + 1 + shift, top, inner, h);
+        // Chromatic edges: thin, and wider when it's bursting.
+        const split = 1 + Math.round(burst * 2 * Math.random());
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = THEME.magenta;
+        ctx.fillRect(px + 1 + shift - split, top, split, h);
+        ctx.fillStyle = THEME.cyan;
+        ctx.fillRect(px + 1 + shift + inner, top, split, h);
+        top += h;
+    }
 
-    ctx.shadowColor = `rgba(${THEME.magentaRgb},0.8)`;
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = `rgba(${THEME.magentaRgb},0.01)`;
-    ctx.fillRect(px + 1, py + 1, size - 2, size - 2);
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-
-    ctx.globalAlpha = 0.3;
+    // Scanlines, always: it's a bad signal even at rest.
+    ctx.globalAlpha = 0.35;
     ctx.fillStyle = '#000';
-    for (let sy = py; sy < py + size; sy += 3) ctx.fillRect(px, sy, size, 1);
+    for (let sy = py + 1; sy < py + size - 1; sy += 3) ctx.fillRect(px + 1, sy, inner, 1);
 
-    if (Math.random() > 0.6) {
-        const sliceY = py + Math.floor(Math.random() * (size - 4));
-        const sliceH = 2 + Math.floor(Math.random() * 3);
-        ctx.globalAlpha = 0.7;
+    // Dead pixels: a couple at rest, a scatter in a burst.
+    const specks = (Math.random() < 0.3 ? 1 : 0) + Math.round(burst * 7 * Math.random());
+    const unit = Math.max(1, Math.round(size / 12));
+    for (let i = 0; i < specks; i++) {
+        ctx.globalAlpha = 0.6 + Math.random() * 0.4;
+        ctx.fillStyle = SPECK_COLORS[Math.floor(Math.random() * SPECK_COLORS.length)]!;
+        ctx.fillRect(px + 1 + Math.floor(Math.random() * (inner - unit)), py + 1 + Math.floor(Math.random() * (inner - unit)), unit * (1 + Math.floor(Math.random() * 2)), unit);
+    }
+
+    // A rare bright slice across, the old effect, kept for bursts.
+    if (burst > 0.5 && Math.random() < 0.35) {
+        ctx.globalAlpha = 0.75;
         ctx.fillStyle = Math.random() > 0.5 ? THEME.magenta : THEME.cyan;
-        ctx.fillRect(px + (Math.random() - 0.5) * 8, sliceY, size, sliceH);
+        ctx.fillRect(px + (Math.random() - 0.5) * size * 0.4, py + 1 + Math.floor(Math.random() * (inner - 2)), size, 1 + Math.floor(Math.random() * 2));
     }
     ctx.restore();
+}
+
+const SPECK_COLORS = ['#ffffff', THEME.magenta, THEME.cyan, '#000000'];
+
+/**
+ * Burst intensity 0..1 for a cell at time `now`. Time is cut into windows of uneven length
+ * (hashed from the window index and the cell, so two glitched cells don't stutter in sync);
+ * each window has a short burst at a random offset. Most of the time this is 0.
+ */
+function glitchBurst(now: number, x: number, y: number): number {
+    const WINDOW = 420;
+    const i = Math.floor(now / WINDOW);
+    const h = hash3(i, x, y);
+    if (h % 100 < 35) return 0; // about a third of windows are calm all the way through
+    const start = (h >>> 8) % (WINDOW - 90);
+    const length = 40 + ((h >>> 16) % 90);
+    const t = now - i * WINDOW - start;
+    if (t < 0 || t > length) return 0;
+    return 0.5 + 0.5 * Math.sin((t / length) * Math.PI);
+}
+
+function hash3(a: number, b: number, c: number): number {
+    let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35) ^ Math.imul(c + 0x27d4eb2f, 0x165667b1);
+    h ^= h >>> 15;
+    h = Math.imul(h, 0x2c1b3c6d);
+    h ^= h >>> 12;
+    return h >>> 0;
 }
 
 /** Spent glitch: a locked glitched cell. Inert — dim, static, scarred. Reads as "something was here". */

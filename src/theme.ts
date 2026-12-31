@@ -12,4 +12,9 @@ export const THEME = {
     gridLine: 'rgba(0, 255, 255, 0.04)',
     magentaRgb: '255,0,85',
     cyanRgb: '0,255,255',
+    violetRgb: '191,0,255',
+    // Backdrop only (render/backdrop.ts)
+    sunTop: '#ffe600',
+    skyHigh: '#05000a',
+    skyLow: '#2a0038',
 } as const;

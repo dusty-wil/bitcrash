@@ -50,7 +50,9 @@ Piece colors: I `#00ffff`, O `#ffe600`, T `#bf00ff`, S `#00ff66`, Z `#ff0055`, J
 
 **Type:** Orbitron (display: titles, labels, numbers) and Share Tech Mono (body, terminal).
 
-**Motion:** slow border glow cycling magenta → cyan → violet; occasional glitch jitter on titles; scanline sweep. Glitched cells re-randomize every frame (chromatic split, flicker, slices). Spent glitches are dim, static scars.
+**Motion:** slow border glow cycling magenta → cyan → violet; occasional glitch jitter on titles; scanline sweep. Glitched cells are quiet (dimmed, thin chromatic edges) with stutter bursts that tear and drop out. Spent glitches are dim, static scars.
+
+**World:** behind the game, a dim synthwave horizon: striped sun, a city skyline built from neon-outlined blocks, wireframe ridges, a slowly rolling grid floor. Atmosphere, never competition: the board stays the brightest thing on screen.
 
 ## Platform and scope
 

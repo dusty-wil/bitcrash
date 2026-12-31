@@ -36,3 +36,4 @@ Open questions: how the player counterattacks; whether there's a win state or it
 - `run:tampered`: the saved run's checksum failed (score edited in localStorage).
 - `persistence.history`: incidents across sessions (`files-tampered`, `files-rejected`, `run-tampered`, `run-rejected`). It survives reloads, so the daemon can remember a forgery from last week.
 - `terminal:command`: every command typed, with its name.
+- **The world itself** (`render/backdrop.ts`): the skyline is made of blocks, like the board. A daemon that's taking territory could take the city too: windows going dark, buildings losing blocks, the sun corrupting. Not built; the hook is that the backdrop already reacts to events.
