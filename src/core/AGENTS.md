@@ -14,7 +14,8 @@ The heart of the hacking mechanic. Holds every "file" the player can see in the 
   - Ready-made: `SYS` (system, as root), `DAEMON` (daemon, as root). The terminal uses `session.writer`.
 - **Validate, then commit.** Every content change is checked against `schema.ts` on a copy. If it fails, nothing changes: a `ValidationError` lists every issue with its path, and `memory:denied` fires with `reason: 'invalid'`. Permission failures throw `PermissionError` with `reason: 'permission'`.
 - **Unix rules for metadata:** only root may `chown`; the owner or root may `chmod`.
-- **Events:** `memory:write` (contents, one per op), `memory:meta` (chmod/chown), `memory:denied` (refused, nothing changed), `memory:flagged` (went through, but legal-yet-unworkable: e.g. a piece too big for the board; only *newly introduced* flags, so each offense counts once).
+- **Comments:** `memory.annotate(file, text, by)` leaves a one-line comment (needs write permission; no `*/`, no newlines; the last `ANNOTATION_LIMIT` (6) are kept). Comments are outside the file's data, so the editor can't remove them. They're logged (`annotate`), replayed, saved, and part of `verify`. `fs.fileText` shows them above `export default`.
+- **Events:** `memory:write` (contents, one per op), `memory:meta` (chmod/chown/annotate), `memory:denied` (refused, nothing changed), `memory:flagged` (went through, but legal-yet-unworkable: e.g. a piece too big for the board; only *newly introduced* flags, so each offense counts once).
 - **Red flags:** `memory.warnings()` lists current cross-file problems (`schema.fitIssues`). Write results carry the new ones.
 - **Write log:** `memory.log` holds the last `LOG_LIMIT` (500) changes of every kind, with frozen `before`/`after` snapshots. The daemon, undo and persistence read from it.
 - `ls -al` shows owner/group/mode/mtime. `lastWriter` is deliberately *not* shown. The player has to infer tampering from what Unix would actually show them.
@@ -61,4 +62,4 @@ Two keys in localStorage (the profile is a third, `bitcrash.profile`):
 - Saves use `lib/json.ts` so `Infinity`/`NaN` survive. Plain JSON would turn an overflowed score into `null` and drop the run.
 - `SAVE_VERSION`: bump on incompatible format changes; old saves are then ignored, not misread.
 - Integrity, not security: anything client-side can be forged by someone determined. The point is that naive edits leave evidence.
-- Knows nothing about the game: the run tier goes through `RunSource` (`snapshot` / `restore`).
+- Knows nothing about the game: the run tier goes through `RunSource` (`snapshot` / `restore`), and other machine-tier state (the daemon's) through named `sections` ({ get, set }), restored *before* memory so whoever listens for tamper events on load already has their saved state.

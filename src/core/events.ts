@@ -7,7 +7,7 @@ export interface EventMap {
     'game:over': { stats: Stats };
     'stats:changed': { stats: Stats };
     'level:changed': { level: number };
-    'piece:spawned': { corrupted: boolean };
+    'piece:spawned': { name: string; corrupted: boolean };
     /** `cells` are board coordinates where the piece landed; `dropDistance` is rows fallen by hard drop (0 otherwise). */
     'piece:locked': { wasCorrupted: boolean; linesCleared: number; cells: CellOffset[]; color: string; glow: string; dropDistance: number };
     'lines:cleared': { rows: ClearedRow[] };
@@ -29,6 +29,12 @@ export interface EventMap {
     'run:tampered': { at: Date };
     /** This page stopped saving: the save was changed from outside (cleared, edited, another tab) or reset. */
     'persistence:paused': { reason: 'external-change' | 'reset' };
+    /** The daemon's state changed (a tick, a turn): save it. */
+    'daemon:changed': void;
+    /** The daemon took a turn and did these things. Empty turns aren't announced. */
+    'daemon:acted': { turn: number; stage: string; tricks: { id: string; detail: string }[] };
+    /** The daemon moved to a new stage. One-way: suspicion never decays. */
+    'daemon:stage': { from: string; to: string };
 }
 
 type Handler<T> = (payload: T) => void;

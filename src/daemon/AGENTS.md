@@ -1,28 +1,59 @@
-# daemon/  (planned, nothing here yet)
+# daemon/
 
-The adversary. A background process that's always been running and only starts paying attention when the player meddles.
+The adversary. A background process that's always been running, and only starts paying attention when the player meddles. **Built:** it watches, keeps score, takes turns, and acts. See `docs/plans/edit-persistence-daemon.md` §3–§4 for the design behind it.
 
 ## What it is
 
-- Not a character with a backstory, but a process that responds to stimulus. Colder than a villain for that reason. It never names itself; at most, the player finds `daemon` as an owner in `ls -al`.
-- Its voice, when it has one, is SHODAN's: cold, certain, slightly above the player, never panicked even when it's losing. One-way only. The player can't reply.
+- Not a character with a backstory but a process that responds to stimulus: colder than a villain for that reason. It never names itself; at most, the player finds `daemon` as an owner in `ls -al`.
+- **It answers in proportion, then stops**, like the box whose arm comes out, flips the switch back off, and goes back in. It doesn't escalate on its own and doesn't mutter when there's nothing to answer.
 
-## How it should work (intended design)
+## Files
 
-- **Awareness, not difficulty.** A hidden `awareness` value rises with player meddling and slowly decays when they lay low. It does *not* rise on its own over time. Its behavior is a read on that number.
-- **Inputs:** subscribe to `memory:write` where `actor === 'player'`, `memory:denied`, terminal opens, and suspicious commands (`sudo` is the obvious one: "This incident will be reported" should come true).
-- **Inputs also:** `memory:flagged` (legal but unworkable changes, e.g. a piece too big for the board: suspicious by definition), `memory:meta` (chmod/chown) and `memory.log`, the last 500 changes with frozen before/after values. This is how it "knows what you did".
-- **Outputs:** the same memory gateway the player uses, as the `DAEMON` writer (actor `'daemon'`, running as root): `write`, `replace`, `chmod`, `chown`. Never reach around memory. Its edits have to leave evidence in the metadata.
-- **Timing:** acts mostly during Balatro-style between-round stops (its turn), sometimes mid-round once it's fully awake.
+- `model.ts`: pure numbers. No bus, no memory, no randomness. All tuning lives in `TUNING`.
+- `voice.ts`: what it says. A phrase bank per moment; no line repeats until every line has been used.
+- `tricks.ts`: the bag of tricks and `playTurn` (how a turn spends its budget).
+- `daemon.ts`: the `Daemon` class. Listens to the bus, keeps state, takes a turn each tick.
+- `render/daemon-readout.ts` (dev only): press `` ` `` in a dev build to see its numbers. `bitcrash.daemon.tickNow()` forces a turn.
 
-## Escalation ladder (rough)
+## The numbers (`model.ts`)
 
-1. **Asleep:** nothing.
-2. **Stirring:** mtimes change on files the player didn't touch; sizes drift. Could pass for a bug.
-3. **Watching:** ownership and permissions change (`chown daemon`, group write removed → `Permission denied`). The first comment appears at the top of a file the player just edited, in a different comment style than the player's (`/* */` rather than `//`): `/* STOP. */`
-4. **Hunting:** reverts or corrupts player edits, injects hostile or absurd pieces into `pieces.js`, tightens gravity, locks commands. Messages reference what the player specifically did.
+| | What | Rises | Falls | Decides |
+|---|---|---|---|---|
+| **heat** | how loud the player is now | every signal | ×`decay` each tick with no player activity | how much suspicion builds |
+| **suspicion** | the total noise ever made | `(heat − floor) × accrual` each tick; unforgivable acts add directly | **never** | the stage |
+| **debt** | the response it owes | each signal's heat × the stage's `exchangeRate` | each trick pays its cost; cleared if nothing applies | how much it does |
 
-Open questions: how the player counterattacks; whether there's a win state or it's pure escalation; what leaving file comments means for `memory` (probably an annotations field rendered by `fs.fileText`).
+- **Stage** from suspicion: asleep (<10), stirring, watching (35), hunting (90). **At most one stage per turn**, so even an absurd edit can't skip the quiet, could-be-a-bug moments of stirring.
+- **Budget** for a turn = `min(debt, perTurn[stage])`. Asleep's `perTurn` is 0: Act 1 stays Act 1. When the debt is paid, budget is 0, however suspicious it is.
+- **Signals are weighed on a log scale:** `editHeat = categoryWeight × (1 + |log10(new / default)|)`, measured from the *original default*. 2 → 100 is about 2.5× the weight; 2 → 10³⁶ is about 36×. Categories: cosmetic 1, scoring 3, board 4, time 5, catalog 5, glitch 8. Other events: a denied write 4, a flagged change 6, `sudo` 10, writing to a file it owns +15.
+- **Unforgivable** (straight to suspicion): an edited save (`memory:tampered`) +40, an edited run (`run:tampered`) +25.
+- **What it sees in play, not just in the log:** `pieceSkew` notices a catalog that deals one piece over and over.
+- A **tick** is every `piecesPerTick` (8) pieces locked. The clock runs on play, so pausing doesn't cool you off, and nothing happens while you're in the terminal (one slow piece, which ends the session when it locks).
+
+## Tricks (`tricks.ts`)
+
+Each has an earliest stage and a cost, and acts **only through memory as `DAEMON`** (actor `daemon`, running as root), so it leaves the same evidence the player could find.
+
+| Trick | Stage | Cost | Does |
+|---|---|---|---|
+| `touch` | stirring | 1 | rewrites a value as itself: only the mtime changes. Response only |
+| `nudge` | stirring | 2 | moves the player's last edited rule halfway back to default (in log space: 1e36 → 1.4e18) |
+| `claim` | watching | 2 | `chown daemon` the file the player has drawn most attention to; comments |
+| `lock` | watching | 3 | removes group/other write on a file it owns → **Permission denied**; comments |
+| `remark` | watching | 1 | a comment quoting the player's edit. Response only |
+| `revert` | hunting | 3 | undoes the player's last edit if it still stands; comments |
+| `blind` | hunting | 2 | `ghostAlpha` → 0; comments. Spiteful |
+| `curse` | hunting | 5 | replaces `pieces.js` with `CURSED_PIECES` (legal, fit the board, miserable: S, Z, U, NO, WHY, SORRY); comments. Spiteful |
+
+**Choosing:** random, from tricks its stage allows. Each trick at most once per turn. **Nothing it did last turn is allowed this turn.** Each recent use divides a trick's weight (`1 / (1 + 3 × uses)`), so whatever it keeps reaching for fades. "Response only" tricks need player activity since its last turn. When nothing fresh applies, **it says nothing**: silence is a move.
+
+## Voice (`voice.ts`)
+
+Deadpan, lowercase, certain, never panicked, never names itself. **The spite is in what it does; the words stay flat.** It replaces your pieces with garbage and leaves `better.` Lines can quote the player's edit back (`{key} was {from}. remember that.`) or use their handle. Comments go in files as **annotations** (`memory.annotate`): logged, replayed, saved, shown as `/* … */` above `export default`, and **outside the file's data, so editing the file can't remove them.** Deleting one from the save is tampering.
+
+## Adding a trick
+
+Add it to `TRICKS` with an `id`, earliest `stage`, `cost`, `tone`, and `run(ctx)`. `run` returns a short description (for the readout) or `null` if it can't act right now (the budget is unspent and it tries something else). Act only through `ctx.memory` with `DAEMON`. Use `say(ctx, file, moment, vars)` for comments, adding a moment to `voice.ts` if needed. Keep it legal: memory validates daemon writes too.
 
 ## Channels it can use (already built)
 

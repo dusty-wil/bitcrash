@@ -75,7 +75,9 @@ export function formatLong(entries: LongEntry[]): string[] {
 
 /** A file's contents as the player reads (and edits) it. */
 export function fileText(name: FileName): string {
-    return `export default ${formatJs(memory.read(name))};\n`;
+    // Comments first, each in its author's hand: the daemon writes /* */, a player would write //.
+    const notes = memory.annotations(name).map(a => (a.author === 'player' ? `// ${a.text}` : `/* ${a.text} */`));
+    return `${notes.length ? `${notes.join('\n')}\n` : ''}export default ${formatJs(memory.read(name))};\n`;
 }
 
 

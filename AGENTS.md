@@ -73,7 +73,7 @@ src/
   render/       canvas drawing + DOM HUD; read-only views
   terminal/     the in-game shell: parser, file fiction, commands
   lib/          generic helpers with no game knowledge (guards, diff, json, hashing, dom, time, formatting)
-  daemon/       (planned) the adversary
+  daemon/       the adversary: watches, keeps score (heat, suspicion, debt), plays tricks through memory
   styles/       Sass partials
 ```
 
@@ -89,7 +89,7 @@ src/
 
 ### Commands
 
-- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board, transmission, session, persistence }` for poking at state. `bitcrash.persistence.reset(); location.reload()` starts completely fresh (machine, run and profile). Clearing site data while the game is open works too: the page notices and stops saving rather than writing the old state back.
+- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board, transmission, session, persistence, backdrop, daemon }`; press `` ` `` for the daemon readout for poking at state. `bitcrash.persistence.reset(); location.reload()` starts completely fresh (machine, run and profile). Clearing site data while the game is open works too: the page notices and stops saving rather than writing the old state back.
 - `npm run build`: typecheck + tests + production build to `dist/`.
 - `npm test` / `npm run test:watch`: Vitest. Tests sit next to the code (`*.test.ts`). Engine, memory and schema are DOM-free, so test them directly.
 - `npm run typecheck`

@@ -77,7 +77,7 @@ export interface FileMeta {
  * contents don't match what its own log says happened (see `verify` / `restore`). Its
  * `before` is what the log explains, its `after` what was actually there.
  */
-export type ChangeKind = 'write' | 'insert' | 'delete' | 'replace' | 'chmod' | 'chown' | 'tamper';
+export type ChangeKind = 'write' | 'insert' | 'delete' | 'replace' | 'chmod' | 'chown' | 'annotate' | 'tamper';
 
 const KIND: Record<Op['op'], ChangeKind> = { set: 'write', insert: 'insert', delete: 'delete' };
 
@@ -123,11 +123,27 @@ export interface FileState {
     owner: string;
     group: string;
     mode: number;
+    /** Comments in the file (author + text; when they were left is in the log). */
+    annotations?: { author: Actor; text: string }[];
 }
+
+/**
+ * A comment shown at the top of a file, outside its data: the daemon's voice. Editing the
+ * file can't remove one (the editor only changes data), which is rather the point.
+ */
+export interface Annotation {
+    author: Actor;
+    text: string;
+    at: Date;
+}
+
+/** Most comments a file keeps; the oldest drops off. */
+export const ANNOTATION_LIMIT = 6;
+const ANNOTATION_MAX_CHARS = 160;
 
 /** Plain-JSON form of memory, for saving. Dates are epoch ms. */
 export interface MemorySnapshot {
-    files: Partial<Record<FileName, { data: unknown; meta: Omit<FileMeta, 'mtime'> & { mtime: number } }>>;
+    files: Partial<Record<FileName, { data: unknown; meta: Omit<FileMeta, 'mtime'> & { mtime: number }; annotations?: { author: Actor; text: string; at: number }[] }>>;
     /** The state the oldest log record applies to. Baseline + log replayed = current. */
     baseline: Partial<Record<FileName, FileState>>;
     log: (Omit<WriteRecord, 'at'> & { at: number })[];
@@ -163,6 +179,7 @@ export const LOG_LIMIT = 500;
 interface Entry<K extends FileName> {
     data: FileMap[K];
     meta: FileMeta;
+    annotations: Annotation[];
 }
 
 // ---- memory ------------------------------------------------------------------
@@ -177,8 +194,9 @@ export class Memory {
     define<K extends FileName>(name: K, data: FileMap[K], meta: Partial<FileMeta> = {}): void {
         const copy = structuredClone(data);
         this.validate(name, copy);
-        this.baseline.set(name, { data: deepFreeze(structuredClone(copy)), owner: meta.owner ?? 'sys', group: meta.group ?? PLAYER_USER, mode: meta.mode ?? 0o664 });
+        this.baseline.set(name, { data: deepFreeze(structuredClone(copy)), owner: meta.owner ?? 'sys', group: meta.group ?? PLAYER_USER, mode: meta.mode ?? 0o664, annotations: [] });
         this.files.set(name, {
+            annotations: [],
             data: deepFreeze(copy),
             meta: {
                 owner: 'sys',
@@ -282,6 +300,28 @@ export class Memory {
         return fitIssues(this.read('pieces.js'), this.read('rules.js'));
     }
 
+    /** The file's comments, oldest first. */
+    annotations(name: FileName): readonly Annotation[] {
+        return this.entry(name).annotations;
+    }
+
+    /**
+     * Leave a comment at the top of a file. Needs write permission (the daemon runs as root).
+     * One line, no comment terminators, capped in length.
+     */
+    annotate(name: FileName, text: string, by: Writer): WriteRecord {
+        this.authorizeWrite(name, [], by);
+        const clean = cleanAnnotation(text);
+        const entry = this.entry(name);
+        const at = new Date();
+        entry.annotations = trimAnnotations([...entry.annotations, { author: by.actor, text: clean, at }]);
+        entry.meta.mtime = at;
+        entry.meta.lastWriter = by.actor;
+        const record = this.record({ kind: 'annotate', file: name, path: [], actor: by.actor, user: by.as.user, at, before: undefined, after: clean });
+        bus.emit('memory:meta', record);
+        return record;
+    }
+
     /** Change ownership. Root only, as in Unix. */
     chown(name: FileName, owner: string, group: string | undefined, by: Writer): void {
         const meta = this.entry(name).meta;
@@ -347,7 +387,8 @@ export class Memory {
         const baseline: MemorySnapshot['baseline'] = {};
         for (const name of this.list()) {
             const { data, meta } = this.entry(name);
-            files[name] = { data, meta: { ...meta, mtime: meta.mtime.getTime() } };
+            const annotations = this.entry(name).annotations.map(a => ({ ...a, at: a.at.getTime() }));
+            files[name] = { data, meta: { ...meta, mtime: meta.mtime.getTime() }, annotations };
             baseline[name] = this.baseline.get(name);
         }
         return structuredClone({ files, baseline, log: this._log.map(r => ({ ...r, at: r.at.getTime() })) });
@@ -374,11 +415,12 @@ export class Memory {
             const entry = this.entry(name);
             entry.data = deepFreeze(structuredClone(saved.data)) as FileMap[FileName];
             entry.meta = restoreMeta(saved.meta, entry.meta);
+            entry.annotations = restoreAnnotations(saved.annotations);
             report.restored.push(name);
 
             const base = baseline[name];
             if (isFileState(base) && SCHEMAS[name].issues(base.data).length === 0) {
-                this.baseline.set(name, { ...base, data: deepFreeze(structuredClone(base.data)) });
+                this.baseline.set(name, { ...base, data: deepFreeze(structuredClone(base.data)), annotations: (base.annotations ?? []).filter(isAnnotationState) });
             }
         }
 
@@ -394,13 +436,13 @@ export class Memory {
     }
 
     private state(name: FileName): FileState {
-        const { data, meta } = this.entry(name);
-        return { data, owner: meta.owner, group: meta.group, mode: meta.mode };
+        const { data, meta, annotations } = this.entry(name);
+        return { data, owner: meta.owner, group: meta.group, mode: meta.mode, annotations: annotations.map(a => ({ author: a.author, text: a.text })) };
     }
 
     private replayed(): Map<FileName, FileState> {
         const states = new Map<FileName, FileState>();
-        for (const [name, st] of this.baseline) states.set(name, { ...st, data: structuredClone(st.data) });
+        for (const [name, st] of this.baseline) states.set(name, { ...st, data: structuredClone(st.data), annotations: [...(st.annotations ?? [])] });
         for (const r of this._log) replay(states, r);
         return states;
     }
@@ -469,7 +511,28 @@ export class Memory {
     }
 }
 
-const KINDS = new Set<ChangeKind>(['write', 'insert', 'delete', 'replace', 'chmod', 'chown', 'tamper']);
+const KINDS = new Set<ChangeKind>(['write', 'insert', 'delete', 'replace', 'chmod', 'chown', 'annotate', 'tamper']);
+const ACTORS = new Set<Actor>(['player', 'daemon', 'sys']);
+
+function cleanAnnotation(text: string): string {
+    const one = text.replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ').trim();
+    return one.length > ANNOTATION_MAX_CHARS ? `${one.slice(0, ANNOTATION_MAX_CHARS - 1)}…` : one;
+}
+
+function trimAnnotations<T>(list: T[]): T[] {
+    return list.length > ANNOTATION_LIMIT ? list.slice(list.length - ANNOTATION_LIMIT) : list;
+}
+
+function isAnnotationState(v: unknown): v is { author: Actor; text: string } {
+    return isRecord(v) && ACTORS.has(v.author as Actor) && typeof v.text === 'string' && v.text.length <= ANNOTATION_MAX_CHARS;
+}
+
+function restoreAnnotations(v: unknown): Annotation[] {
+    if (!Array.isArray(v)) return [];
+    return trimAnnotations(
+        v.filter(a => isAnnotationState(a) && typeof (a as { at?: unknown }).at === 'number').map(a => ({ author: a.author, text: a.text, at: new Date((a as { at: number }).at) })),
+    );
+}
 
 
 function isFileState(v: unknown): v is FileState {
@@ -500,7 +563,7 @@ function restoreMeta(saved: unknown, fallback: FileMeta): FileMeta {
 }
 
 function sameState(a: FileState, b: FileState): boolean {
-    return a.owner === b.owner && a.group === b.group && a.mode === b.mode && deepEqual(a.data, b.data);
+    return a.owner === b.owner && a.group === b.group && a.mode === b.mode && deepEqual(a.data, b.data) && deepEqual(a.annotations ?? [], b.annotations ?? []);
 }
 
 /** Apply one logged change to a set of file states. A record that can't apply leaves the state alone (verify then flags it). */
@@ -530,6 +593,9 @@ function replay(states: Map<FileName, FileState>, r: WriteRecord): void {
                 if (group) st.group = group;
                 break;
             }
+            case 'annotate':
+                st.annotations = trimAnnotations([...(st.annotations ?? []), { author: r.actor, text: String(r.after) }]);
+                break;
             case 'tamper':
                 if (isFileState(r.after)) Object.assign(st, structuredClone(r.after));
                 break;
