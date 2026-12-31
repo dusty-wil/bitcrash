@@ -1,3 +1,8 @@
+import { randomId } from '../lib/random';
+import { safeLocalStorage, type KeyValueStore } from '../lib/storage';
+
+export type { KeyValueStore } from '../lib/storage';
+
 /**
  * Who is playing, across visits. The seed of the "machine tier" in the persistence plan.
  *
@@ -44,22 +49,8 @@ export function checkHandle(input: string): HandleCheck {
     return { ok: true, handle };
 }
 
-/** localStorage can throw (privacy modes, disabled storage). The game must still run without it. */
-export interface KeyValueStore {
-    getItem(key: string): string | null;
-    setItem(key: string, value: string): void;
-    removeItem?(key: string): void;
-}
 
-function defaultStore(): KeyValueStore | null {
-    try {
-        return typeof localStorage === 'undefined' ? null : localStorage;
-    } catch {
-        return null;
-    }
-}
-
-export function loadProfile(store: KeyValueStore | null = defaultStore()): Profile | null {
+export function loadProfile(store: KeyValueStore | null = safeLocalStorage()): Profile | null {
     try {
         const raw = store?.getItem(KEY);
         if (!raw) return null;
@@ -78,7 +69,7 @@ export function loadProfile(store: KeyValueStore | null = defaultStore()): Profi
     }
 }
 
-export function saveProfile(p: Profile, store: KeyValueStore | null = defaultStore()): void {
+export function saveProfile(p: Profile, store: KeyValueStore | null = safeLocalStorage()): void {
     try {
         store?.setItem(KEY, JSON.stringify(p));
     } catch {
@@ -98,7 +89,3 @@ export function recordLogin(p: Profile, now: number, from: string): { previous: 
     return { previous: p.lastLogin, profile: { ...p, logins: p.logins + 1, lastLogin: { at: now, from } } };
 }
 
-function randomId(): string {
-    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-    return Array.from({ length: 4 }, () => Math.random().toString(16).slice(2, 10)).join('-');
-}

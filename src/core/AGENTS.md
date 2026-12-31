@@ -7,7 +7,7 @@ Infrastructure every other area depends on. Nothing in here knows about Tetris.
 The heart of the hacking mechanic. Holds every "file" the player can see in the terminal (`pieces.js`, `rules.js`), each with Unix-style metadata: `owner`, `group`, `mode`, `mtime`, plus a hidden `lastWriter`.
 
 - **Read live.** `memory.read('rules.js').corruptChance` at the moment you need it. Don't cache. What `read` returns is deep-frozen: mutating it throws.
-- **Write through the gateway.** `write(file, path, value, by)`, `replace(file, data, by)`, `apply(file, ops, by)` (an atomic batch of `diff.ts` ops: set / insert / delete; only the final state is validated), `chmod(file, mode, by)`, `chown(file, owner, group, by)`. `by` is a `Writer`:
+- **Write through the gateway.** `write(file, path, value, by)`, `replace(file, data, by)`, `apply(file, ops, by)` (an atomic batch of `lib/diff.ts` ops: set / insert / delete; only the final state is validated), `chmod(file, mode, by)`, `chown(file, owner, group, by)`. `by` is a `Writer`:
   - `actor`: whose intent (`player` / `daemon` / `sys`). Telemetry only: it's what the daemon watches.
   - `as`: a `Credential` `{ user, groups }`. Permissions are checked against this, Unix-style: root passes, else owner bits, else group bits, else other bits.
   - They're separate so a player who becomes root is still the *player* to the daemon.
@@ -29,10 +29,6 @@ Per-file validators that return every issue with a path (`[3].cells[0]: expected
 ## events.ts: typed pub/sub
 
 `bus.on(event, handler)` returns an unsubscribe function. `bus.emit(event, payload)`. Every event and its payload type lives in `EventMap`. Add new events there first so emitters and listeners stay in sync. Prefer an event over importing another module to poke it.
-
-## diff.ts: structural diff and patch
-
-`diff(before, after)` → the smallest list of ops explaining a change (`set` at a path, array `insert`/`delete`). Arrays match by common prefix and suffix, so removing one piece from the middle is one `delete`, not a cascade. `applyOp` applies one op; memory uses it inside `apply`. The editor saves through this so the daemon sees *what* changed.
 
 ## geometry.ts
 
@@ -60,7 +56,7 @@ Two keys in localStorage (the profile is a third, `bitcrash.profile`):
 - **run** (`bitcrash.run`): the run in progress plus a checksum (FNV-1a of the run + profile id). Saved at each piece spawn and on pause; cleared on game over. A run whose checksum fails **still loads**, but fires `run:tampered`.
 - `flush()` saves both now; `main.ts` calls it on `visibilitychange` (hidden) and `pagehide`.
 - **Incidents** (`persistence.history`): `files-tampered`, `files-rejected`, `run-tampered`, `run-rejected`, kept in the machine save. The daemon's (and a future leaderboard's) evidence.
-- `encode`/`decode` keep `Infinity`/`NaN`. Plain JSON would turn an overflowed score into `null` and drop the run.
+- Saves use `lib/json.ts` so `Infinity`/`NaN` survive. Plain JSON would turn an overflowed score into `null` and drop the run.
 - `SAVE_VERSION`: bump on incompatible format changes; old saves are then ignored, not misread.
 - Integrity, not security: anything client-side can be forged by someone determined. The point is that naive edits leave evidence.
 - Knows nothing about the game: the run tier goes through `RunSource` (`snapshot` / `restore`).

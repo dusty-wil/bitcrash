@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatExact, formatNumber } from './format';
+import { formatExact, formatNumber } from './number-format';
 
 describe('formatNumber', () => {
     it.each([

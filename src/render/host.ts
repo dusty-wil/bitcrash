@@ -60,12 +60,3 @@ function safe<T>(fn: () => T, fallback: T): T {
     }
 }
 
-/** "Tue Dec 29 11:20:14": the timestamp format of a real `Last login:` line. */
-export function loginTime(at: number): string {
-    const d = new Date(at);
-    const day = d.toLocaleDateString('en-US', { weekday: 'short' });
-    const mon = d.toLocaleDateString('en-US', { month: 'short' });
-    const dd = String(d.getDate()).padStart(2, ' ');
-    const time = d.toLocaleTimeString('en-GB', { hour12: false });
-    return `${day} ${mon} ${dd} ${time}`;
-}

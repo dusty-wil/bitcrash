@@ -1,5 +1,5 @@
 /**
- * Structural diff and patch for memory files.
+ * Structural diff and patch for plain data. In this game: memory files.
  *
  * `diff(before, after)` turns "the player saved a new version of the file" into the
  * smallest list of edits that explains it: "corruptGravityMs 3200 → 9000",
@@ -19,18 +19,10 @@ export type Op =
     /** Remove an array element (shifting the rest left) or an object key. */
     | { op: 'delete'; path: Path };
 
-type Rec = Record<string, unknown>;
-const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+import { deepEqual } from './data';
+import { isRecord } from './guards';
 
-export function deepEqual(a: unknown, b: unknown): boolean {
-    if (Object.is(a, b)) return true;
-    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => deepEqual(v, b[i]));
-    if (isRecord(a) && isRecord(b)) {
-        const ka = Object.keys(a);
-        return ka.length === Object.keys(b).length && ka.every(k => k in b && deepEqual(a[k], b[k]));
-    }
-    return false;
-}
+type Rec = Record<string, unknown>;
 
 /** Ops that turn `before` into `after`, meant to be applied in order. */
 export function diff(before: unknown, after: unknown, path: Path = []): Op[] {

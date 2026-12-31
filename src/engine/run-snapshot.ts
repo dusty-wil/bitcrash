@@ -1,5 +1,6 @@
 import type { ActivePiece, LockedCell, Stats } from '../types';
 import { MAX_PIECE_SPAN } from '../core/schema';
+import { isInt, isRecord as isObj, isString } from '../lib/guards';
 
 /**
  * A run in progress, as plain JSON, for the run save tier. Restored runs come back
@@ -15,9 +16,7 @@ export interface RunSnapshot {
     stats: Stats;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown, min: number, max: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-const isStr = (v: unknown) => typeof v === 'string' && v.length <= 64;
+const isStr = (v: unknown) => isString(v, 64);
 
 function isLockedCell(v: unknown): v is LockedCell | null {
     return v === null || (isObj(v) && isStr(v.name) && isStr(v.color) && isStr(v.glow) && typeof v.spent === 'boolean');

@@ -1,5 +1,6 @@
 import './styles/main.scss';
 
+import { byId } from './lib/dom';
 import { bus } from './core/events';
 import { memory } from './core/memory';
 import { Persistence } from './core/persistence';
@@ -49,8 +50,8 @@ persistence.bind();
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && persistence.flush());
 window.addEventListener('pagehide', () => persistence.flush());
 const effects = new Effects(document.querySelector('.board-container') as HTMLElement, document.querySelector('.game-wrapper') as HTMLElement);
-const board = new BoardRenderer(document.getElementById('game-canvas') as HTMLCanvasElement, game, effects);
-const next = new NextRenderer(document.getElementById('next-canvas') as HTMLCanvasElement, game);
+const board = new BoardRenderer(byId<HTMLCanvasElement>('game-canvas'), game, effects);
+const next = new NextRenderer(byId<HTMLCanvasElement>('next-canvas'), game);
 
 // Start resumes a restored run if there is one; New (and Restart) always begin fresh.
 bindHud({ onStart: () => (game.resumable ? game.resume() : game.start()), onNew: () => game.start() });
@@ -58,13 +59,13 @@ bindHud({ onStart: () => (game.resumable ? game.resume() : game.start()), onNew:
 bus.emit('stats:changed', { stats: game.stats });
 
 // The start screen is a login. The handle becomes the player's shell user (dusty@bitcra.sh).
-const startOverlay = document.getElementById('start-overlay') as HTMLElement;
-const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
-const transmission = new Transmission(document.getElementById('start-transmission') as HTMLElement);
+const startOverlay = byId<HTMLElement>('start-overlay');
+const startBtn = byId<HTMLButtonElement>('start-btn');
+const transmission = new Transmission(byId<HTMLElement>('start-transmission'));
 void runIntro(transmission, startBtn, {
     onLogin: handle => session.login(handle),
     resume: game.resumable ? { ...game.stats } : null,
-    newBtn: document.getElementById('new-btn') as HTMLButtonElement,
+    newBtn: byId<HTMLButtonElement>('new-btn'),
 });
 
 // While the start screen is up: any key or click hurries the typing; Enter starts once it's ready.

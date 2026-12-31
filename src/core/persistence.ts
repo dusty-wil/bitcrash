@@ -1,5 +1,7 @@
 import { bus } from './events';
-import type { KeyValueStore } from './profile';
+import { fnv1a } from '../lib/hash';
+import { decodeJson, encodeJson } from '../lib/json';
+import { safeLocalStorage, type KeyValueStore } from '../lib/storage';
 import type { Memory, MemorySnapshot, RestoreReport } from './memory';
 
 /**
@@ -71,7 +73,7 @@ export class Persistence {
     private bound = false;
 
     constructor(private deps: PersistenceDeps) {
-        this.store = deps.store === undefined ? defaultStore() : deps.store;
+        this.store = deps.store === undefined ? safeLocalStorage() : deps.store;
     }
 
     /** Everything worth reacting to that's happened to the saves. For the daemon. */
@@ -178,14 +180,14 @@ export class Persistence {
     }
 
     private checksum(run: unknown): string {
-        return fnv1a(`${this.deps.profileId()}|${encode(run)}`);
+        return fnv1a(`${this.deps.profileId()}|${encodeJson(run)}`);
     }
 
     private read<T extends { v: number }>(key: string): T | null {
         try {
             const raw = this.store?.getItem(key);
             if (!raw) return null;
-            const parsed = decode(raw) as T;
+            const parsed = decodeJson(raw) as T;
             if (!parsed || typeof parsed !== 'object' || parsed.v !== SAVE_VERSION) return null;
             return parsed;
         } catch {
@@ -195,7 +197,7 @@ export class Persistence {
 
     private write(key: string, value: unknown): void {
         try {
-            this.store?.setItem(key, encode(value));
+            this.store?.setItem(key, encodeJson(value));
         } catch {
             // Quota or blocked storage: keep playing, just unsaved.
         }
@@ -204,42 +206,4 @@ export class Persistence {
 
 function isIncident(v: unknown): v is Incident {
     return typeof v === 'object' && v !== null && typeof (v as Incident).at === 'number' && typeof (v as Incident).kind === 'string';
-}
-
-function defaultStore(): KeyValueStore | null {
-    try {
-        return typeof localStorage === 'undefined' ? null : localStorage;
-    } catch {
-        return null;
-    }
-}
-
-/**
- * JSON that keeps the numbers this game cares about. Plain JSON turns Infinity and NaN into
- * null, which would erase exactly the scores players work hardest to reach.
- */
-export function encode(value: unknown): string {
-    return JSON.stringify(value, (_k, v) => {
-        if (typeof v === 'number' && !Number.isFinite(v)) return { $num: String(v) };
-        return v;
-    });
-}
-
-export function decode(text: string): unknown {
-    return JSON.parse(text, (_k, v) => {
-        if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && typeof v.$num === 'string') {
-            return v.$num === 'Infinity' ? Infinity : v.$num === '-Infinity' ? -Infinity : NaN;
-        }
-        return v;
-    });
-}
-
-/** 32-bit FNV-1a, hex. A tamper tell, not cryptography. */
-export function fnv1a(text: string): string {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < text.length; i++) {
-        h ^= text.charCodeAt(i);
-        h = Math.imul(h, 0x01000193);
-    }
-    return (h >>> 0).toString(16).padStart(8, '0');
 }

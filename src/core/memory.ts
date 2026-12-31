@@ -1,6 +1,8 @@
 import type { PieceDef, Rules } from '../types';
 import { bus } from './events';
-import { applyOp, deepEqual, PatchError, type Op, type Path } from './diff';
+import { deepEqual, deepFreeze, frozenClone } from '../lib/data';
+import { applyOp, PatchError, type Op, type Path } from '../lib/diff';
+import { isRecord } from '../lib/guards';
 import { fitIssues, isPieces, isRules, piecesIssues, rulesIssues, ValidationError, type Issue } from './schema';
 
 /**
@@ -261,8 +263,8 @@ export class Memory {
                 actor: by.actor,
                 user: by.as.user,
                 at: entry.meta.mtime,
-                before: snapshot(before),
-                after: op.op === 'delete' ? undefined : snapshot(op.value),
+                before: frozenClone(before),
+                after: op.op === 'delete' ? undefined : frozenClone(op.value),
             }),
         );
         records.forEach(r => bus.emit('memory:write', r));
@@ -334,7 +336,7 @@ export class Memory {
         const replayed = this.replayed();
         const at = new Date();
         for (const name of tampered) {
-            this.record({ kind: 'tamper', file: name, path: [], actor: 'player', user: 'unknown', at, before: snapshot(replayed.get(name)), after: snapshot(this.state(name)) });
+            this.record({ kind: 'tamper', file: name, path: [], actor: 'player', user: 'unknown', at, before: frozenClone(replayed.get(name)), after: frozenClone(this.state(name)) });
         }
         bus.emit('memory:tampered', { files: tampered, at, when });
         return tampered;
@@ -358,13 +360,13 @@ export class Memory {
      */
     restore(snap: unknown): RestoreReport {
         const report: RestoreReport = { restored: [], rejected: [], tampered: [] };
-        if (!isObject(snap)) return report;
-        const files = isObject(snap.files) ? snap.files : {};
-        const baseline = isObject(snap.baseline) ? snap.baseline : {};
+        if (!isRecord(snap)) return report;
+        const files = isRecord(snap.files) ? snap.files : {};
+        const baseline = isRecord(snap.baseline) ? snap.baseline : {};
 
         for (const name of this.list()) {
             const saved = files[name];
-            if (!isObject(saved)) continue;
+            if (!isRecord(saved)) continue;
             if (SCHEMAS[name].issues(saved.data).length > 0) {
                 report.rejected.push(name);
                 continue;
@@ -385,7 +387,7 @@ export class Memory {
             .filter(isRecordLike)
             .filter(r => this.has(r.file))
             .slice(-LOG_LIMIT)
-            .map(r => Object.freeze({ ...r, at: new Date(r.at), path: [...r.path], before: snapshot(r.before), after: snapshot(r.after) }) as WriteRecord);
+            .map(r => Object.freeze({ ...r, at: new Date(r.at), path: [...r.path], before: frozenClone(r.before), after: frozenClone(r.after) }) as WriteRecord);
 
         report.tampered = this.check('restore');
         return report;
@@ -469,17 +471,14 @@ export class Memory {
 
 const KINDS = new Set<ChangeKind>(['write', 'insert', 'delete', 'replace', 'chmod', 'chown', 'tamper']);
 
-function isObject(v: unknown): v is Record<string, unknown> {
-    return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 function isFileState(v: unknown): v is FileState {
-    return isObject(v) && typeof v.owner === 'string' && typeof v.group === 'string' && typeof v.mode === 'number' && 'data' in v;
+    return isRecord(v) && typeof v.owner === 'string' && typeof v.group === 'string' && typeof v.mode === 'number' && 'data' in v;
 }
 
 function isRecordLike(v: unknown): v is Omit<WriteRecord, 'at'> & { at: number } {
     return (
-        isObject(v) &&
+        isRecord(v) &&
         KINDS.has(v.kind as ChangeKind) &&
         typeof v.file === 'string' &&
         Array.isArray(v.path) &&
@@ -490,7 +489,7 @@ function isRecordLike(v: unknown): v is Omit<WriteRecord, 'at'> & { at: number }
 }
 
 function restoreMeta(saved: unknown, fallback: FileMeta): FileMeta {
-    if (!isObject(saved)) return fallback;
+    if (!isRecord(saved)) return fallback;
     return {
         owner: typeof saved.owner === 'string' ? saved.owner : fallback.owner,
         group: typeof saved.group === 'string' ? saved.group : fallback.group,
@@ -540,17 +539,6 @@ function replay(states: Map<FileName, FileState>, r: WriteRecord): void {
     }
 }
 
-function snapshot(v: unknown): unknown {
-    return v === undefined ? undefined : deepFreeze(structuredClone(v));
-}
 
-/** Recursively freeze plain data. Files are tiny and change rarely, so this is cheap. */
-function deepFreeze<T>(v: T): T {
-    if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
-        Object.freeze(v);
-        for (const child of Object.values(v)) deepFreeze(child);
-    }
-    return v;
-}
 
 export const memory = new Memory();

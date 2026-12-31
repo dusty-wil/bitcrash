@@ -1,20 +1,9 @@
 import { bus } from '../core/events';
 import type { Stats } from '../types';
-import { formatExact, formatNumber } from './format';
-
-function byId<T extends HTMLElement = HTMLElement>(id: string): T {
-    const el = document.getElementById(id);
-    if (!el) throw new Error(`#${id} missing from index.html`);
-    return el as T;
-}
+import { byId, retrigger } from '../lib/dom';
+import { formatExact, formatNumber } from '../lib/number-format';
 
 /** Restart a one-shot CSS animation class. */
-function retrigger(el: HTMLElement, cls: string): void {
-    el.classList.remove(cls);
-    void el.offsetWidth;
-    el.classList.add(cls);
-}
-
 /**
  * Show a number in a fixed-width box: compact text, every digit on hover, and if it still
  * doesn't fit (a narrow window, a long exponent), shrink the font until it does.

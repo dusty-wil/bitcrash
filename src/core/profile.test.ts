@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkHandle, createProfile, loadProfile, recordLogin, saveProfile, type KeyValueStore } from './profile';
+import type { KeyValueStore } from '../lib/storage';
+import { checkHandle, createProfile, loadProfile, recordLogin, saveProfile } from './profile';
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
     const data = new Map<string, string>();

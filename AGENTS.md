@@ -70,6 +70,7 @@ src/
   engine/       rules of play: grid, pieces, scoring, game lifecycle, input
   render/       canvas drawing + DOM HUD; read-only views
   terminal/     the in-game shell: parser, file fiction, commands
+  lib/          generic helpers with no game knowledge (guards, diff, json, hashing, dom, time, formatting)
   daemon/       (planned) the adversary
   styles/       Sass partials
 ```
@@ -97,3 +98,4 @@ src/
 - New terminal command: one file in `src/terminal/commands/`, one line in its `index.ts`.
 - New cross-module event: add it to `EventMap` in `core/events.ts` first.
 - New hackable value: add it to the type in `types.ts`, its default in `data/`, and read it live.
+- Generic helper (knows nothing about the game)? It goes in `src/lib/`. Check there before writing one.

@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { memory } from '../core/memory';
 import { DEFAULT_PIECES } from '../data/pieces';
 import { DEFAULT_RULES } from '../data/rules';
-import { FileParseError, fileText, formatValue, parseFileText } from './fs';
+import { formatJs } from '../lib/js-format';
+import { FileParseError, fileText, parseFileText } from './fs';
 
 beforeAll(() => {
     memory.define('rules.js', DEFAULT_RULES);
@@ -23,7 +24,7 @@ describe('file text', () => {
     });
 
     it('round-trips huge numbers', () => {
-        expect(parseFileText(formatValue({ a: 1e300, b: [0, 5e-324] }, ''))).toEqual({ a: 1e300, b: [0, 5e-324] });
+        expect(parseFileText(formatJs({ a: 1e300, b: [0, 5e-324] }))).toEqual({ a: 1e300, b: [0, 5e-324] });
     });
 
     it('accepts comments, trailing commas, single quotes and a missing wrapper', () => {
