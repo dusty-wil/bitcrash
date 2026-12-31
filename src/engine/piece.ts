@@ -1,5 +1,6 @@
 import type { ActivePiece, CellOffset, PieceDef } from '../types';
 import { cellBounds, fitsBoard, normalizeCells } from '../core/geometry';
+import { pick, randomInt } from '../lib/random';
 import type { Grid } from './grid';
 
 /** Wall-kick offsets tried, in order, when a rotation doesn't fit in place. */
@@ -16,7 +17,7 @@ export function createPiece(def: PieceDef, corruptChance: number, cols: number):
         cells,
         x: Math.floor((cols - width) / 2),
         y: 0,
-        corrupted: Math.random() < corruptChance ? Math.floor(Math.random() * cells.length) : -1,
+        corrupted: Math.random() < corruptChance ? randomInt(cells.length) : -1,
     };
 }
 
@@ -27,8 +28,7 @@ export function createPiece(def: PieceDef, corruptChance: number, cols: number):
  */
 export function randomDef(catalog: readonly PieceDef[], cols: number, rows: number): PieceDef | null {
     const spawnable = catalog.filter(d => fitsBoard(d.cells, cols, rows));
-    if (spawnable.length === 0) return null;
-    return spawnable[Math.floor(Math.random() * spawnable.length)] ?? null;
+    return pick(spawnable) ?? null;
 }
 
 /** Rotate 90° clockwise inside the piece's bounding box. Cell order is preserved, so the glitched index follows its cell. */

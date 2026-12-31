@@ -3,8 +3,9 @@ import { DEFAULT_PIECES } from '../data/pieces';
 import { DEFAULT_RULES } from '../data/rules';
 import { bus } from './events';
 import { DAEMON, Memory, PLAYER, type Writer } from './memory';
-import { decode, encode, MACHINE_KEY, Persistence, RUN_KEY, type RunSource } from './persistence';
-import type { KeyValueStore } from './profile';
+import { decodeJson as decode, encodeJson as encode } from '../lib/json';
+import type { KeyValueStore } from '../lib/storage';
+import { MACHINE_KEY, Persistence, RUN_KEY, type RunSource } from './persistence';
 
 const player: Writer = { actor: 'player', as: PLAYER };
 
@@ -39,16 +40,6 @@ function setup(s = store(), run = fakeRun(), mem = memory()) {
     const p = new Persistence({ memory: mem, run, history: { get: () => history, set: h => (history = h as string[]) }, profileId: () => 'id-1', store: s });
     return { p, s, run, mem, history: () => history };
 }
-
-describe('encode/decode', () => {
-    it('keeps Infinity and NaN (plain JSON would turn the best scores into null)', () => {
-        const v = decode(encode({ score: Infinity, low: -Infinity, broke: NaN, ok: 1e300 })) as Record<string, number>;
-        expect(v.score).toBe(Infinity);
-        expect(v.low).toBe(-Infinity);
-        expect(v.broke).toBeNaN();
-        expect(v.ok).toBe(1e300);
-    });
-});
 
 describe('machine tier', () => {
     it('round-trips files, permissions, log and terminal history', () => {

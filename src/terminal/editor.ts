@@ -1,4 +1,5 @@
-import { diff } from '../core/diff';
+import { diff } from '../lib/diff';
+import { byId } from '../lib/dom';
 import { memory, PermissionError, ValidationError, type FileName } from '../core/memory';
 import { FileParseError, fileText, parseFileText } from './fs';
 import { session } from './session';
@@ -375,10 +376,4 @@ export class Editor {
         this.buffer.focus();
         this.buffer.setSelectionRange(offset, offset);
     }
-}
-
-function byId<T extends HTMLElement = HTMLElement>(id: string): T {
-    const el = document.getElementById(id);
-    if (!el) throw new Error(`#${id} missing from index.html`);
-    return el as T;
 }

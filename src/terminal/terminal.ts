@@ -1,4 +1,5 @@
 import { bus } from '../core/events';
+import { byId } from '../lib/dom';
 import { parse } from './parser';
 import { session } from './session';
 import { registry } from './commands';
@@ -174,10 +175,4 @@ export class Terminal {
                 break;
         }
     }
-}
-
-function byId<T extends HTMLElement = HTMLElement>(id: string): T {
-    const el = document.getElementById(id);
-    if (!el) throw new Error(`#${id} missing from index.html`);
-    return el as T;
 }

@@ -1,5 +1,6 @@
 import type { PieceDef, Rules } from '../types';
 import { cellBounds } from './geometry';
+import { isRecord } from '../lib/guards';
 
 /**
  * SHAPE VALIDATION for hackable files.
@@ -40,7 +41,6 @@ function describe(v: unknown): string {
     return typeof v;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // ---- rules.js --------------------------------------------------------------
 

@@ -3,6 +3,7 @@ import type { EventMap } from '../core/events';
 import type { CellOffset, ClearedRow } from '../types';
 import { THEME } from '../theme';
 import { viewport } from './viewport';
+import { rand } from '../lib/random';
 
 /**
  * Transient board juice: line-clear bursts, lock flashes, hard-drop trails, sparks, board shake.
@@ -22,7 +23,6 @@ interface Burst { y: number; t0: number }
 interface Spark { x: number; y: number; vx: number; vy: number; age: number; ttl: number; color: string }
 interface Shake { mag: number; t0: number; dur: number; vertical: boolean }
 
-const rand = (min: number, max: number): number => min + Math.random() * (max - min);
 
 export class Effects {
     private flashes: Flash[] = [];

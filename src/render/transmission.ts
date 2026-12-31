@@ -1,3 +1,5 @@
+import { sleep } from '../lib/async';
+
 /**
  * A TRANSMISSION: text that appears one character at a time, as if something on the
  * other end of an old terminal is typing it. Irregular rhythm, a hesitation at
@@ -148,6 +150,3 @@ function charDelay(ch: string, cps: number): number {
     return jitter;
 }
 
-function sleep(ms: number): Promise<void> {
-    return new Promise(r => window.setTimeout(r, ms));
-}

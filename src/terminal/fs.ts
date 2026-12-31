@@ -1,5 +1,7 @@
 import JSON5 from 'json5';
 import { memory, type FileName } from '../core/memory';
+import { formatJs } from '../lib/js-format';
+import { lsTime } from '../lib/unix-time';
 
 /**
  * The file fiction. Memory owns the real data and metadata; this turns it into
@@ -15,15 +17,6 @@ export function modeString(mode: number, isDir = false): string {
     return s;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** `ls -l` style timestamp: "Dec 28 19:22". Uses the real clock — so the player can catch changes they didn't make. */
-export function lsTime(d: Date): string {
-    const day = String(d.getDate()).padStart(2, ' ');
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${MONTHS[d.getMonth()]} ${day} ${hh}:${mm}`;
-}
 
 export interface LongEntry {
     mode: string;
@@ -82,30 +75,9 @@ export function formatLong(entries: LongEntry[]): string[] {
 
 /** A file's contents as the player reads (and edits) it. */
 export function fileText(name: FileName): string {
-    return `export default ${formatValue(memory.read(name), '')};\n`;
+    return `export default ${formatJs(memory.read(name))};\n`;
 }
 
-const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const isPrimitive = (v: unknown) => v === null || typeof v !== 'object';
-/** Arrays short enough to read on one line: numbers, strings, or arrays of those (piece cells). */
-const isFlat = (v: unknown[]) => v.every(x => isPrimitive(x) || (Array.isArray(x) && x.every(isPrimitive)));
-
-/** JS-flavoured pretty printer: unquoted keys, flat arrays on one line, 4-space indent. Output is valid JSON5. */
-export function formatValue(v: unknown, indent: string): string {
-    const inner = `${indent}    `;
-    if (Array.isArray(v)) {
-        if (v.length === 0) return '[]';
-        if (isFlat(v)) return `[${v.map(x => formatValue(x, '')).join(', ')}]`;
-        return `[\n${v.map(x => inner + formatValue(x, inner)).join(',\n')}\n${indent}]`;
-    }
-    if (v !== null && typeof v === 'object') {
-        const entries = Object.entries(v);
-        if (entries.length === 0) return '{}';
-        const lines = entries.map(([k, x]) => `${inner}${IDENT.test(k) ? k : JSON.stringify(k)}: ${formatValue(x, inner)}`);
-        return `{\n${lines.join(',\n')}\n${indent}}`;
-    }
-    return JSON.stringify(v) ?? 'null';
-}
 
 export class FileParseError extends Error {
     constructor(readonly line: number, readonly column: number, readonly detail: string) {

@@ -1,7 +1,8 @@
 import { checkHandle, createProfile, loadProfile, recordLogin, saveProfile } from '../core/profile';
-import { hostTag, loginTime, readHost } from './host';
+import { hostTag, readHost } from './host';
 import type { Stats } from '../types';
-import { formatNumber } from './format';
+import { formatNumber } from '../lib/number-format';
+import { loginTime } from '../lib/unix-time';
 import type { Transmission } from './transmission';
 
 export interface IntroOptions {
@@ -43,7 +44,7 @@ export async function runIntro(tx: Transmission, startBtn: HTMLElement, { onLogi
     onLogin(updated.handle);
 
     if (previous) {
-        await tx.type(`Last login: ${loginTime(previous.at)} from ${previous.from}`, { className: 'dim', cps: 90, hold: 600 });
+        await tx.type(`Last login: ${loginTime(new Date(previous.at))} from ${previous.from}`, { className: 'dim', cps: 90, hold: 600 });
     } else {
         await tx.type(`${host.os} · ${host.browser} · ${host.timeZone}`, { className: 'dim', cps: 90, hold: 500 });
     }
