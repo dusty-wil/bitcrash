@@ -155,6 +155,19 @@ So make it something the player keeps, as fiction:
 
 A real server account (sync across machines) only makes sense if this goes to Steam, where Steam Cloud does it for free. Out of scope until then.
 
+### 2.5 Clearing your data, and a daemon that remembers (decision)
+
+Clearing site data is a **full, honest reset**, and the game respects it: it never writes a cleared save back, never fingerprints, and never tries to detect private browsing. Browsers make incognito detection deliberately unreliable, and treating privacy as suspicious would punish people for having it. A save that survives being cleared is the evercookie pattern; we don't do that.
+
+That isn't a gameplay hole, because a wipe costs everything: the handle, the history, whatever was unlocked (root, discovered commands), past scores, and the daemon's grudge along with them. It's the nuclear option, a new game in all but name.
+
+So "aggression is harder to shake off" lives **inside the save**:
+- Suspicion never decays (§3.2). Heat cools when you lay low; the grudge doesn't.
+- Incidents persist across runs. Starting a new run never resets the daemon; only a wipe does.
+- Restoring with the session key (§2.3) brings the grudge back with everything else. The key is your whole history, not just the good parts.
+- Later, an in-game wipe (`rm -rf ~`, destroying your key) can be a diegetic version of the same choice, and the daemon can treat it differently from a browser clear, because it sees it happen.
+- If accounts arrive with the leaderboard (§2.4), the grudge could live server-side on the account. That's the only honest way it survives a local wipe, and it's opt-in by having an account.
+
 ### 2.4 Online leaderboard (day 2)
 
 The carrot for breaking the score: see other people's absurd numbers. Scores are computed client-side, so **in a game about hacking, the leaderboard will be hacked.** Don't fight that; make it the content. Show *how* each score was reached:

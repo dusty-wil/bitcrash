@@ -179,3 +179,84 @@ describe('storage that throws', () => {
         }).not.toThrow();
     });
 });
+
+describe('outside changes win', () => {
+    function booted(s = store()) {
+        let flagged: string | null = null;
+        const off = bus.on('persistence:paused', ({ reason }) => (flagged = reason));
+        const run = fakeRun({ ok: true, score: 1 });
+        const a = setup(s, run);
+        a.p.loadMachine();
+        a.p.loadRun();
+        return { ...a, run, reason: () => flagged, off };
+    }
+
+    it('clearing site data while the game is open is respected: nothing is written back', () => {
+        const a = booted();
+        a.mem.write('rules.js', ['corruptGravityMs'], 9999, player);
+        a.p.flush();
+        expect(a.s.data.has(MACHINE_KEY)).toBe(true);
+
+        a.s.data.clear(); // the player clears site data
+        a.mem.write('rules.js', ['ghostAlpha'], 0.3, player);
+        a.p.flush(); // e.g. pagehide on reload
+        expect([...a.s.data.keys()]).toEqual([]);
+        expect(a.p.paused).toBe('external-change');
+        expect(a.reason()).toBe('external-change');
+        a.off();
+    });
+
+    it('editing the save in DevTools while the game is open is not overwritten (the next load sees the edit)', () => {
+        const a = booted();
+        a.p.flush();
+        const edited = a.s.data.get(MACHINE_KEY)!.replace('"corruptGravityMs":3200', '"corruptGravityMs":3600000');
+        a.s.data.set(MACHINE_KEY, edited);
+        a.p.flush();
+        expect(a.s.data.get(MACHINE_KEY)).toBe(edited);
+
+        const b = setup(a.s);
+        expect(b.p.loadMachine()?.tampered).toEqual(['rules.js']); // and it's caught on load
+        a.off();
+    });
+
+    it('two tabs never clobber each other: the first to save keeps saving, the other stands down', () => {
+        const s = store();
+        const tab1 = booted(s);
+        const tab2 = booted(s);
+        tab1.p.flush(); // tab 1 saves first
+        const saved = s.data.get(MACHINE_KEY);
+        tab2.mem.write('rules.js', ['ghostAlpha'], 0.9, player);
+        tab2.p.flush(); // tab 2 finds the save changed under it: stands down, writes nothing
+        expect(tab2.p.paused).toBe('external-change');
+        expect(s.data.get(MACHINE_KEY)).toBe(saved);
+        tab1.p.flush(); // tab 1 is still in charge
+        expect(tab1.p.paused).toBeNull();
+        tab1.off();
+        tab2.off();
+    });
+
+    it('its own changes are not mistaken for outside ones', () => {
+        const a = booted();
+        for (let i = 0; i < 5; i++) {
+            a.mem.write('rules.js', ['ghostAlpha'], i / 10, player);
+            a.p.flush();
+        }
+        a.p.clearRun(); // game over
+        a.p.saveRun(); // new run
+        expect(a.p.paused).toBeNull();
+        expect(a.s.data.has(RUN_KEY)).toBe(true);
+        a.off();
+    });
+
+    it('reset() wipes machine, run and profile, and nothing is saved after it', () => {
+        const a = booted();
+        a.s.data.set('bitcrash.profile', '{"v":1}');
+        a.p.flush();
+        a.p.reset();
+        a.mem.write('rules.js', ['ghostAlpha'], 0.5, player);
+        a.p.flush();
+        expect([...a.s.data.keys()]).toEqual([]);
+        expect(a.p.paused).toBe('reset');
+        a.off();
+    });
+});

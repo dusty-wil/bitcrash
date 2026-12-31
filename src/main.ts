@@ -51,6 +51,9 @@ persistence.bind();
 // Page closing or hidden: save both tiers now rather than trust a debounce.
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && persistence.flush());
 window.addEventListener('pagehide', () => persistence.flush());
+if (import.meta.env.DEV) {
+    bus.on('persistence:paused', ({ reason }) => console.warn(`[bitcrash] saving stopped for this page (${reason}): reload to pick up the current save.`));
+}
 const effects = new Effects(document.querySelector('.board-container') as HTMLElement, document.querySelector('.game-wrapper') as HTMLElement);
 const board = new BoardRenderer(byId<HTMLCanvasElement>('game-canvas'), game, effects);
 const next = new NextRenderer(byId<HTMLCanvasElement>('next-canvas'), game);

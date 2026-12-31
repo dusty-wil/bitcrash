@@ -3,6 +3,7 @@ import { fnv1a } from '../lib/hash';
 import { decodeJson, encodeJson } from '../lib/json';
 import { safeLocalStorage, type KeyValueStore } from '../lib/storage';
 import type { Memory, MemorySnapshot, RestoreReport } from './memory';
+import { PROFILE_KEY } from './profile';
 
 /**
  * PERSISTENCE: two save tiers in localStorage (see docs/plans §2.2).
@@ -18,6 +19,12 @@ import type { Memory, MemorySnapshot, RestoreReport } from './memory';
  * recorded as an incident for the daemon, and later the leaderboard, to judge.
  *
  * Knows nothing about the game: the run tier goes through the `RunSource` interface.
+ *
+ * Outside changes win. This page remembers what each key held when it last read or wrote
+ * it. If a key no longer holds that (the player cleared site data, edited the save in
+ * DevTools, or another tab of the game saved), this page stops saving for the rest of its
+ * life instead of writing its in-memory state back over the change. Clearing your data
+ * must actually clear it: a save that comes back is the evercookie pattern, and we don't.
  */
 
 export const MACHINE_KEY = 'bitcrash.machine';
@@ -66,14 +73,24 @@ export interface LoadReport {
     run: boolean;
 }
 
+export type PauseReason = 'external-change' | 'reset';
+
 export class Persistence {
     private store: KeyValueStore | null;
+    /** What this page believes each key holds (null = absent), from its last read or write. */
+    private expected = new Map<string, string | null>();
+    private pausedBy: PauseReason | null = null;
     private incidents: Incident[] = [];
     private machineTimer: ReturnType<typeof setTimeout> | null = null;
     private bound = false;
 
     constructor(private deps: PersistenceDeps) {
         this.store = deps.store === undefined ? safeLocalStorage() : deps.store;
+    }
+
+    /** Why this page stopped saving, or null if it's still saving. */
+    get paused(): PauseReason | null {
+        return this.pausedBy;
     }
 
     /** Everything worth reacting to that's happened to the saves. For the daemon. */
@@ -136,21 +153,17 @@ export class Persistence {
     }
 
     clearRun(): void {
-        try {
-            this.store?.removeItem?.(RUN_KEY);
-        } catch {
-            /* ignore */
-        }
+        if (this.pausedBy || !this.unchanged(RUN_KEY)) return;
+        this.remove(RUN_KEY);
     }
 
-    /** Dev only: forget everything (machine, run). The profile is separate. */
+    /**
+     * Forget everything: machine, run and profile (so the next load is a first visit), and stop
+     * this page from saving again. Reload afterwards: `persistence.reset(); location.reload()`.
+     */
     reset(): void {
-        this.clearRun();
-        try {
-            this.store?.removeItem?.(MACHINE_KEY);
-        } catch {
-            /* ignore */
-        }
+        this.pause('reset');
+        for (const key of [RUN_KEY, MACHINE_KEY, PROFILE_KEY]) this.remove(key);
     }
 
     /** Subscribe to the events that should trigger saves. Page-lifecycle hooks are wired by the caller. */
@@ -174,6 +187,33 @@ export class Persistence {
         this.saveRun();
     }
 
+    private pause(reason: PauseReason): void {
+        if (this.pausedBy) return;
+        this.pausedBy = reason;
+        if (this.machineTimer) clearTimeout(this.machineTimer);
+        this.machineTimer = null;
+        bus.emit('persistence:paused', { reason });
+    }
+
+    /** Does `key` still hold what this page last saw there? Keys it never touched count as unchanged. */
+    private unchanged(key: string): boolean {
+        if (!this.expected.has(key)) return true;
+        try {
+            return (this.store?.getItem(key) ?? null) === this.expected.get(key);
+        } catch {
+            return true;
+        }
+    }
+
+    private remove(key: string): void {
+        try {
+            this.store?.removeItem?.(key);
+            this.expected.set(key, null);
+        } catch {
+            /* ignore */
+        }
+    }
+
     private incident(kind: Incident['kind'], detail: string): void {
         this.incidents.push({ at: Date.now(), kind, detail });
         if (this.incidents.length > INCIDENT_LIMIT) this.incidents.splice(0, this.incidents.length - INCIDENT_LIMIT);
@@ -185,7 +225,8 @@ export class Persistence {
 
     private read<T extends { v: number }>(key: string): T | null {
         try {
-            const raw = this.store?.getItem(key);
+            const raw = this.store?.getItem(key) ?? null;
+            this.expected.set(key, raw);
             if (!raw) return null;
             const parsed = decodeJson(raw) as T;
             if (!parsed || typeof parsed !== 'object' || parsed.v !== SAVE_VERSION) return null;
@@ -196,8 +237,15 @@ export class Persistence {
     }
 
     private write(key: string, value: unknown): void {
+        if (this.pausedBy) return;
+        if (!this.unchanged(key)) {
+            this.pause('external-change');
+            return;
+        }
         try {
-            this.store?.setItem(key, encodeJson(value));
+            const text = encodeJson(value);
+            this.store?.setItem(key, text);
+            this.expected.set(key, text);
         } catch {
             // Quota or blocked storage: keep playing, just unsaved.
         }

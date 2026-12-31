@@ -27,6 +27,8 @@ export interface EventMap {
     'terminal:command': { name: string; raw: string };
     /** A saved run's checksum didn't match: the save was edited outside the game. The run still loads. */
     'run:tampered': { at: Date };
+    /** This page stopped saving: the save was changed from outside (cleared, edited, another tab) or reset. */
+    'persistence:paused': { reason: 'external-change' | 'reset' };
 }
 
 type Handler<T> = (payload: T) => void;

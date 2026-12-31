@@ -29,7 +29,7 @@ export interface Profile {
     lastLogin: LoginRecord | null;
 }
 
-const KEY = 'bitcrash.profile';
+export const PROFILE_KEY = 'bitcrash.profile';
 
 /** Unix-ish usernames, like `useradd` accepts: lowercase, starts with a letter or _, 1-16 chars. */
 const HANDLE = /^[a-z_][a-z0-9_-]{0,15}$/;
@@ -52,7 +52,7 @@ export function checkHandle(input: string): HandleCheck {
 
 export function loadProfile(store: KeyValueStore | null = safeLocalStorage()): Profile | null {
     try {
-        const raw = store?.getItem(KEY);
+        const raw = store?.getItem(PROFILE_KEY);
         if (!raw) return null;
         const p = JSON.parse(raw) as Partial<Profile>;
         if (p.v !== 1 || typeof p.id !== 'string' || typeof p.handle !== 'string' || !checkHandle(p.handle).ok) return null;
@@ -71,7 +71,7 @@ export function loadProfile(store: KeyValueStore | null = safeLocalStorage()): P
 
 export function saveProfile(p: Profile, store: KeyValueStore | null = safeLocalStorage()): void {
     try {
-        store?.setItem(KEY, JSON.stringify(p));
+        store?.setItem(PROFILE_KEY, JSON.stringify(p));
     } catch {
         // Storage full or blocked: the session still works, it just won't be remembered.
     }
