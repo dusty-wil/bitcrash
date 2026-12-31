@@ -4,7 +4,7 @@ import { isInt, isPrimitive, isRecord, isString } from './guards';
 import { fnv1a } from './hash';
 import { formatJs } from './js-format';
 import { decodeJson, encodeJson } from './json';
-import { pick, rand, randomId, randomInt } from './random';
+import { pick, rand, randomId, randomInt, seededRandom } from './random';
 import { loginTime, lsTime } from './unix-time';
 
 describe('guards', () => {
@@ -74,6 +74,13 @@ describe('random', () => {
     it('pick', () => {
         expect(pick([])).toBeUndefined();
         expect(['a', 'b']).toContain(pick(['a', 'b']));
+    });
+    it('seededRandom repeats for a seed and differs across seeds', () => {
+        const a = seededRandom(42), b = seededRandom(42), c = seededRandom(43);
+        const seqA = [a(), a(), a()];
+        expect([b(), b(), b()]).toEqual(seqA);
+        expect(c()).not.toBe(seqA[0]);
+        expect(seqA.every(v => v >= 0 && v < 1)).toBe(true);
     });
     it('randomId is unique', () => {
         expect(randomId()).not.toBe(randomId());

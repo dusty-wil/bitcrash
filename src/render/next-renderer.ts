@@ -40,7 +40,7 @@ export class NextRenderer {
         const offY = (span - height) / 2 - minY;
 
         next.cells.forEach(([cx, cy], i) => {
-            if (i === next.corrupted) drawGlitchBlock(ctx, cx + offX, cy + offY, cell);
+            if (i === next.corrupted) drawGlitchBlock(ctx, cx + offX, cy + offY, cell, next.color);
             else drawBlock(ctx, cx + offX, cy + offY, cell, { color: next.color, glow: next.glow });
         });
     }
