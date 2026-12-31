@@ -55,6 +55,8 @@ Two keys in localStorage (the profile is a third, `bitcrash.profile`):
 - **machine** (`bitcrash.machine`): memory snapshot (files, metadata, log, baseline), terminal history, incidents. Survives runs. Saved, debounced, on `memory:write` / `memory:meta` / `memory:tampered` / `terminal:command`.
 - **run** (`bitcrash.run`): the run in progress plus a checksum (FNV-1a of the run + profile id). Saved at each piece spawn and on pause; cleared on game over. A run whose checksum fails **still loads**, but fires `run:tampered`.
 - `flush()` saves both now; `main.ts` calls it on `visibilitychange` (hidden) and `pagehide`.
+- **Outside changes win.** The page remembers what each key held at its last read or write. If a key no longer holds that (site data cleared, save edited in DevTools, another tab saved), the page **stops saving for the rest of its life** (`persistence.paused`, `persistence:paused` event) instead of writing its in-memory state back. Without this, the pagehide flush resurrected a cleared save on reload. Two tabs: the first to save keeps saving; the other stands down.
+- `reset()` wipes machine, run *and* profile and stops this page saving; reload after it.
 - **Incidents** (`persistence.history`): `files-tampered`, `files-rejected`, `run-tampered`, `run-rejected`, kept in the machine save. The daemon's (and a future leaderboard's) evidence.
 - Saves use `lib/json.ts` so `Infinity`/`NaN` survive. Plain JSON would turn an overflowed score into `null` and drop the run.
 - `SAVE_VERSION`: bump on incompatible format changes; old saves are then ignored, not misread.

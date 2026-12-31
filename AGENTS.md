@@ -89,7 +89,7 @@ src/
 
 ### Commands
 
-- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board, transmission, session, persistence }` for poking at state. `bitcrash.persistence.reset()` forgets the machine and run saves; `localStorage.removeItem('bitcrash.profile')` brings back the first-visit login.
+- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board, transmission, session, persistence }` for poking at state. `bitcrash.persistence.reset(); location.reload()` starts completely fresh (machine, run and profile). Clearing site data while the game is open works too: the page notices and stops saving rather than writing the old state back.
 - `npm run build`: typecheck + tests + production build to `dist/`.
 - `npm test` / `npm run test:watch`: Vitest. Tests sit next to the code (`*.test.ts`). Engine, memory and schema are DOM-free, so test them directly.
 - `npm run typecheck`
