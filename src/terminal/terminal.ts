@@ -13,6 +13,9 @@ type CloseReason = 'user' | 'piece-locked' | 'game-over';
  * Opening it doesn't pause the game. The glitched piece keeps falling (slowly),
  * and when it locks the connection is cut.
  */
+/** How many commands ↑ remembers (and the save keeps). */
+export const HISTORY_LIMIT = 200;
+
 export class Terminal {
     private overlay = byId('hack-overlay');
     private outputEl = byId('console-output');
@@ -37,6 +40,17 @@ export class Terminal {
             if (this.editor.isOpen) this.editor.focus();
             else this.inputEl.focus();
         });
+    }
+
+    /** Command history, oldest first: what ↑ walks back through. Persisted with the machine. */
+    getHistory(): string[] {
+        return [...this.history];
+    }
+
+    setHistory(lines: unknown): void {
+        if (!Array.isArray(lines)) return;
+        this.history = lines.filter((l): l is string => typeof l === 'string' && l.length <= 500).slice(-HISTORY_LIMIT);
+        this.historyIdx = this.history.length;
     }
 
     get isOpen(): boolean {
@@ -99,7 +113,9 @@ export class Terminal {
 
         this.print(`${session.prompt} ${raw.trim()}`, 'echo');
         this.history.push(raw.trim());
+        if (this.history.length > HISTORY_LIMIT) this.history.splice(0, this.history.length - HISTORY_LIMIT);
         this.historyIdx = this.history.length;
+        bus.emit('terminal:command', { name: cmd.name, raw: raw.trim() });
 
         const command = registry.get(cmd.name);
         if (!command) {

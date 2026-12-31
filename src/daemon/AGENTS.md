@@ -29,3 +29,10 @@ Open questions: how the player counterattacks; whether there's a win state or it
 - **The start screen transmission** (`render/transmission.ts`): typed text, same rhythm as the login. Between runs, a line that isn't a login banner is the daemon. It knows the player's handle (`profile.ts`) and what their browser reports (`render/host.ts`).
 - **`Last login:`** comes from the stored profile. A last login the player never made (`Last login: Wed Dec 30 03:14:07 from unknown`) is a strong Act 2 tell.
 - **Reserved handles:** a player who tries `root` at login has already shown intent.
+
+## Evidence it can read (already built)
+
+- `memory:tampered` / `tamper` log records: memory didn't match its own log on load or check. Someone edited the save or used a debugger. **The loudest thing a player can do**, and the strongest suspicion jump.
+- `run:tampered`: the saved run's checksum failed (score edited in localStorage).
+- `persistence.history`: incidents across sessions (`files-tampered`, `files-rejected`, `run-tampered`, `run-rejected`). It survives reloads, so the daemon can remember a forgery from last week.
+- `terminal:command`: every command typed, with its name.

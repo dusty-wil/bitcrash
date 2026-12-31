@@ -61,3 +61,58 @@ describe('weird shapes', () => {
         memory.replace('pieces.js', DEFAULT_PIECES, SYS);
     });
 });
+
+describe('run snapshots', () => {
+    it('round-trips a run through JSON and resumes it', () => {
+        memory.replace('pieces.js', DEFAULT_PIECES, SYS);
+        const game = new Game();
+        game.start();
+        game.hardDrop();
+        game.hardDrop();
+        const snap = JSON.parse(JSON.stringify(game.snapshot()));
+
+        const again = new Game();
+        expect(again.restore(snap)).toBe(true);
+        expect(again.status).toBe('idle');
+        expect(again.resumable).toBe(true);
+        expect(again.stats).toEqual(game.stats);
+        expect(again.grid.cells).toEqual(game.grid.cells);
+        expect(again.active).toEqual(game.active);
+
+        again.update(10_000);
+        expect(again.active?.y).toBe(game.active?.y); // nothing moves until resume
+        again.resume();
+        expect(again.status).toBe('running');
+        expect(again.resumable).toBe(false);
+    });
+
+    it('has nothing to save when no run is in progress', () => {
+        expect(new Game().snapshot()).toBeNull();
+    });
+
+    it('rejects saves that do not look like a run, and changes nothing', () => {
+        const game = new Game();
+        game.start();
+        const good = JSON.parse(JSON.stringify(game.snapshot()));
+        const bad = [
+            null,
+            { ...good, v: 2 },
+            { ...good, rows: 999 },
+            { ...good, cells: good.cells.slice(1) },
+            { ...good, stats: { ...good.stats, score: 'lots' } },
+            { ...good, active: { ...good.active, cells: [] } },
+            { ...good, active: { ...good.active, corrupted: 99 } },
+        ];
+        const fresh = new Game();
+        for (const b of bad) expect(fresh.restore(b)).toBe(false);
+        expect(fresh.resumable).toBe(false);
+    });
+
+    it('accepts huge scores (the goal), but not negatives', () => {
+        const game = new Game();
+        game.start();
+        const good = JSON.parse(JSON.stringify(game.snapshot()));
+        expect(new Game().restore({ ...good, stats: { ...good.stats, score: 1e300 } })).toBe(true);
+        expect(new Game().restore({ ...good, stats: { ...good.stats, score: -5 } })).toBe(false);
+    });
+});

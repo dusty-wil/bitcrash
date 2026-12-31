@@ -233,3 +233,99 @@ describe('red flags', () => {
         expect(result.warnings.map(w => w.message)).toEqual(['"FIVE" is 5 wide, board is 4: it will never spawn']);
     });
 });
+
+describe('integrity: baseline + log replay', () => {
+    const fresh = () => {
+        const m = new Memory();
+        m.define('rules.js', DEFAULT_RULES);
+        m.define('pieces.js', DEFAULT_PIECES);
+        return m;
+    };
+
+    it('a fresh memory verifies', () => {
+        expect(mem.verify()).toEqual([]);
+    });
+
+    it('every kind of legitimate change still verifies', () => {
+        mem.write('rules.js', ['corruptGravityMs'], 9000, player);
+        mem.apply('pieces.js', [
+            { op: 'delete', path: [2] },
+            { op: 'insert', path: [0], value: { name: 'X', color: '#ffffff', glow: '255,255,255', cells: [[0, 0], [3, 3]] } },
+            { op: 'set', path: [1, 'color'], value: '#123456' },
+        ], player);
+        mem.chmod('rules.js', 0o644, DAEMON);
+        mem.chown('pieces.js', 'daemon', 'daemon', DAEMON);
+        mem.replace('rules.js', { ...DEFAULT_RULES, cols: 12 }, SYS);
+        expect(mem.verify()).toEqual([]);
+    });
+
+    it('still verifies after old records roll off the log (the baseline rolls forward)', () => {
+        for (let i = 0; i < LOG_LIMIT + 50; i++) mem.write('rules.js', ['linePoints', 1], 100 + i, player);
+        mem.chmod('rules.js', 0o600, DAEMON);
+        expect(mem.log).toHaveLength(LOG_LIMIT);
+        expect(mem.verify()).toEqual([]);
+    });
+
+    it('a snapshot round-trips into a new memory and verifies', () => {
+        mem.write('rules.js', ['ghostAlpha'], 0.4, player);
+        mem.chown('rules.js', 'daemon', undefined, DAEMON);
+        const snap = JSON.parse(JSON.stringify(mem.snapshot()));
+
+        const m = fresh();
+        const report = m.restore(snap);
+        expect(report).toEqual({ restored: ['pieces.js', 'rules.js'], rejected: [], tampered: [] });
+        expect(m.read('rules.js').ghostAlpha).toBe(0.4);
+        expect(m.stat('rules.js').owner).toBe('daemon');
+        expect(m.log.map(r => r.kind)).toEqual(['write', 'chown']);
+        expect(m.log[0]!.at).toBeInstanceOf(Date);
+    });
+
+    it('catches a save edited outside the game, keeps the edit, and logs it as tamper', () => {
+        mem.write('rules.js', ['ghostAlpha'], 0.4, player);
+        const snap = JSON.parse(JSON.stringify(mem.snapshot()));
+        snap.files['rules.js'].data.corruptGravityMs = 3_600_000; // the obvious cheat: edit localStorage
+
+        const m = fresh();
+        const { seen, off } = capture('memory:tampered' as 'memory:write');
+        const report = m.restore(snap);
+        off();
+        expect(report.tampered).toEqual(['rules.js']);
+        expect(m.read('rules.js').corruptGravityMs).toBe(3_600_000); // the hack stands
+        expect(m.log.at(-1)).toMatchObject({ kind: 'tamper', file: 'rules.js', user: 'unknown' });
+        expect(seen).toMatchObject([{ files: ['rules.js'], when: 'restore' }]);
+        expect(m.verify()).toEqual([]); // ...and is now explained by the log, so it isn't reported twice
+    });
+
+    it('catches edited permissions too (e.g. giving yourself write access back)', () => {
+        mem.chmod('rules.js', 0o644, DAEMON);
+        const snap = JSON.parse(JSON.stringify(mem.snapshot()));
+        snap.files['rules.js'].meta.mode = 0o666;
+        const m = fresh();
+        expect(m.restore(snap).tampered).toEqual(['rules.js']);
+        expect(m.stat('rules.js').mode).toBe(0o666);
+    });
+
+    it('catches a deleted log entry', () => {
+        mem.write('rules.js', ['ghostAlpha'], 0.4, player);
+        const snap = JSON.parse(JSON.stringify(mem.snapshot()));
+        snap.log = [];
+        expect(fresh().restore(snap).tampered).toEqual(['rules.js']);
+    });
+
+    it('rejects invalid saved contents, keeps the default, and flags it', () => {
+        const snap = JSON.parse(JSON.stringify(mem.snapshot()));
+        snap.files['pieces.js'].data[0].cells = [];
+        const m = fresh();
+        const report = m.restore(snap);
+        expect(report.rejected).toEqual(['pieces.js']);
+        expect(m.read('pieces.js')).toEqual(DEFAULT_PIECES);
+    });
+
+    it('survives garbage without throwing', () => {
+        for (const junk of [null, 42, 'x', { files: 5, log: 'nope' }, { files: { 'rules.js': { data: null } }, log: [{ kind: 'nuke' }] }]) {
+            const m = fresh();
+            expect(() => m.restore(junk)).not.toThrow();
+            expect(m.read('rules.js')).toEqual(DEFAULT_RULES);
+        }
+    });
+});

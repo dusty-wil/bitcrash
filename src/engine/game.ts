@@ -2,6 +2,7 @@ import type { ActivePiece, CellOffset, GameStatus, PieceDef, Rules, Stats } from
 import { bus } from '../core/events';
 import { memory } from '../core/memory';
 import { Grid } from './grid';
+import { isRunSnapshot, type RunSnapshot } from './run-snapshot';
 import { cellBounds } from '../core/geometry';
 import { corruptedCellPosition, createPiece, randomDef, tryRotate } from './piece';
 import { gravityMsForLevel, levelForLines, pointsForLines } from './scoring';
@@ -24,6 +25,7 @@ export class Game {
     status: GameStatus = 'idle';
 
     private gravityAccumMs = 0;
+    private restored = false;
 
     constructor() {
         const { cols, rows } = this.rules;
@@ -41,6 +43,7 @@ export class Game {
     // ---- lifecycle -------------------------------------------------------
 
     start(): void {
+        this.restored = false;
         const { cols, rows } = this.rules;
         this.grid = new Grid(cols, rows);
         this.stats = { score: 0, lines: 0, level: 1 };
@@ -50,6 +53,52 @@ export class Game {
         this.setStatus('running');
         bus.emit('stats:changed', { stats: this.stats });
         this.spawn();
+    }
+
+    /** True after `restore`, until the player resumes or starts a new game. */
+    get resumable(): boolean {
+        return this.status === 'idle' && this.restored;
+    }
+
+    /** The run in progress, for saving. Null when there's nothing worth resuming. */
+    snapshot(): RunSnapshot | null {
+        if (this.status !== 'running' && this.status !== 'paused') return null;
+        return structuredClone({
+            v: 1,
+            cols: this.grid.cols,
+            rows: this.grid.rows,
+            cells: this.grid.cells,
+            active: this.active,
+            next: this.next,
+            stats: this.stats,
+        });
+    }
+
+    /**
+     * Load a saved run. It comes back idle: nothing falls until `resume()`. Returns false
+     * (and changes nothing) if the save doesn't look like a run.
+     */
+    restore(snap: unknown): boolean {
+        if (!isRunSnapshot(snap)) return false;
+        this.grid = new Grid(snap.cols, snap.rows, snap.cells);
+        this.grid.version++;
+        this.active = structuredClone(snap.active);
+        this.next = structuredClone(snap.next);
+        this.stats = { ...snap.stats };
+        this.gravityAccumMs = 0;
+        this.status = 'idle';
+        this.restored = true;
+        bus.emit('stats:changed', { stats: this.stats });
+        return true;
+    }
+
+    /** Continue a restored run. */
+    resume(): void {
+        if (!this.resumable) return;
+        this.restored = false;
+        this.setStatus('running');
+        // A run saved between pieces has nothing falling yet.
+        if (!this.active) this.spawn();
     }
 
     togglePause(): void {

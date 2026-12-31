@@ -1,5 +1,5 @@
 import type { CellOffset, ClearedRow, Stats, GameStatus } from '../types';
-import type { DeniedRecord, FlagRecord, WriteRecord } from './memory';
+import type { DeniedRecord, FlagRecord, TamperRecord, WriteRecord } from './memory';
 
 /** Every cross-module event, with its payload. Add new events here first. */
 export interface EventMap {
@@ -21,6 +21,12 @@ export interface EventMap {
     'memory:denied': DeniedRecord;
     /** A change went through but is suspicious: it can never work as intended (e.g. a piece too big to spawn). The daemon counts these. */
     'memory:flagged': FlagRecord;
+    /** Memory doesn't match its own log: something changed it outside the game (an edited save, a debugger). The loudest thing a player can do. */
+    'memory:tampered': TamperRecord;
+    /** A terminal command was run (for history persistence now, daemon telemetry later). */
+    'terminal:command': { name: string; raw: string };
+    /** A saved run's checksum didn't match: the save was edited outside the game. The run still loads. */
+    'run:tampered': { at: Date };
 }
 
 type Handler<T> = (payload: T) => void;

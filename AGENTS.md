@@ -79,13 +79,14 @@ src/
 1. **Memory is the single source of truth for anything hackable.** Rules and the piece catalog live in `core/memory.ts`. Systems read from memory *at the moment they need a value*. Never copy a hackable value into a module-level constant or a cached field. If the player edits it, the game must feel it.
 2. **All writes go through `memory.write` / `replace` / `chmod` / `chown` with a `Writer`**: an *actor* (`player`, `daemon` or `sys`: whose intent, for telemetry) and a *credential* (`{ user, groups }`: what permissions are checked against). This is what keeps `ls -al` honest, what permission checks hook into, and what the daemon will watch and act through. Memory contents are deep-frozen, so a direct mutation throws.
 2b. **Every change is validated before it commits** (`core/schema.ts`). A write that fails validation or permissions changes nothing. Shape validation is about not crashing; gameplay balance does not belong there.
+2c. **What persists:** memory (files, metadata, log), terminal history and incidents survive reloads and runs (`core/persistence.ts`); the run in progress survives reloads. A save edited outside the game still loads, but is detected and recorded (`memory.check`, run checksum).
 3. **Runtime state isn't hackable state.** The grid, active piece and score belong to `Game`. They aren't files (yet). If they become hackable, they move behind memory.
 4. **Modules talk through `core/events.ts`, not by reaching into each other.** The engine has no DOM access. Renderers and the HUD only read and react. The terminal touches game state only through memory.
 5. **`main.ts` is the only place that knows every module exists.** Cross-module behavior (e.g. "a glitched piece locking severs the terminal") is wired there.
 
 ### Commands
 
-- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board }` for poking at state.
+- `npm run dev`: dev server with hot reload. In dev, `window.bitcrash` exposes `{ game, memory, terminal, bus, board, transmission, session, persistence }` for poking at state. `bitcrash.persistence.reset()` forgets the machine and run saves; `localStorage.removeItem('bitcrash.profile')` brings back the first-visit login.
 - `npm run build`: typecheck + tests + production build to `dist/`.
 - `npm test` / `npm run test:watch`: Vitest. Tests sit next to the code (`*.test.ts`). Engine, memory and schema are DOM-free, so test them directly.
 - `npm run typecheck`

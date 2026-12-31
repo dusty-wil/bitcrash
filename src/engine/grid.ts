@@ -6,8 +6,10 @@ export class Grid {
     /** Bumped whenever settled cells change, so views can cache what they draw from them. */
     version = 0;
 
-    constructor(readonly cols: number, readonly rows: number) {
-        this.cells = Array.from({ length: rows }, () => Array<LockedCell | null>(cols).fill(null));
+    constructor(readonly cols: number, readonly rows: number, cells?: (LockedCell | null)[][]) {
+        this.cells = cells
+            ? cells.map(row => row.map(c => (c ? { ...c } : null)))
+            : Array.from({ length: rows }, () => Array<LockedCell | null>(cols).fill(null));
     }
 
     at(x: number, y: number): LockedCell | null {
