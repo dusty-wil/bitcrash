@@ -44,6 +44,14 @@ interface MachineSave {
     memory: MemorySnapshot;
     history: string[];
     incidents: Incident[];
+    /** Other machine-tier state, by name (e.g. the daemon's). Persistence doesn't know what's inside. */
+    sections?: Record<string, unknown>;
+}
+
+/** A piece of machine-tier state persistence saves without knowing what it is. `set` must validate. */
+export interface Section {
+    get(): unknown;
+    set(saved: unknown): void;
 }
 
 interface RunSave {
@@ -65,6 +73,8 @@ export interface PersistenceDeps {
     /** Salts the run checksum, so a run save can't be pasted between profiles unnoticed. */
     profileId: () => string;
     store?: KeyValueStore | null;
+    /** Extra machine-tier state, by name. Restored before memory, so it sees memory's tamper events. */
+    sections?: Record<string, Section>;
 }
 
 export interface LoadReport {
@@ -103,6 +113,10 @@ export class Persistence {
         const save = this.read<MachineSave>(MACHINE_KEY);
         if (!save) return null;
         this.incidents = Array.isArray(save.incidents) ? save.incidents.filter(isIncident).slice(-INCIDENT_LIMIT) : [];
+        // Sections first: if memory finds tampering while restoring, whoever is listening (the
+        // daemon) must already have its saved state, or the event would land on a blank slate.
+        const sections = save.sections && typeof save.sections === 'object' ? save.sections : {};
+        for (const [name, section] of Object.entries(this.deps.sections ?? {})) section.set(sections[name]);
         const report = this.deps.memory.restore(save.memory);
         this.deps.history.set(save.history);
         if (report.tampered.length) this.incident('files-tampered', report.tampered.join(', '));
@@ -136,6 +150,7 @@ export class Persistence {
             memory: this.deps.memory.snapshot(),
             history: this.deps.history.get(),
             incidents: this.incidents,
+            sections: Object.fromEntries(Object.entries(this.deps.sections ?? {}).map(([name, s]) => [name, s.get()])),
         };
         this.write(MACHINE_KEY, save);
     }
@@ -175,6 +190,7 @@ export class Persistence {
         bus.on('memory:meta', soon);
         bus.on('memory:tampered', soon);
         bus.on('terminal:command', soon);
+        bus.on('daemon:changed', soon);
         // A run is saved at piece boundaries (consistent, cheap) and when paused.
         bus.on('piece:spawned', () => this.saveRun());
         bus.on('game:status', ({ status }) => status === 'paused' && this.saveRun());

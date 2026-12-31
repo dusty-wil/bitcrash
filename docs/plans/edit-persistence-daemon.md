@@ -327,6 +327,26 @@ So the board slowly closes, the way the Tetris board does. The player is always 
 
 Implementation notes: hardening level lives in file metadata (`FileMeta.attrs`, plus `lsattr` / `chattr` commands). `decide()` (§3.5) returns territory actions. Its own state file starts at level 3.
 
+### 3.7 The detection cycle (open design)
+
+**What happens today:** the daemon *hears* every change instantly through events, but only *acts* on its tick (every 8 pieces locked). In practice that already gives a delay. While the terminal is open, the only thing falling is the slow glitched piece, and its locking ends the session, so a player can always edit, check, and see their edit still there. The response comes a few pieces after they leave. But the delay is incidental, and the daemon sees everything.
+
+**Proposal: make detection a deliberate, cron-like scan, separate from the response.**
+- **Detection** runs on a schedule. At each scan it compares memory to what it saw at the last scan, like a tripwire. Changes between scans are invisible to it until the next one.
+- **Response** comes on a later turn, so there's a window after detection too. The player sees their edit stand, plays with it, and later finds it reverted with an mtime newer than their own. That's the "did something just change this?" moment.
+- **Its senses escalate with its stage:**
+  - asleep / stirring: **tripwire only**, on file state. Edit, use it, put it back before the scan, and it never knows: *the stealth play*.
+  - watching: it **reads the log** (an audit). It sees what you did even if you put it back.
+  - hunting: it **scans more often**, with jitter, so the rhythm can't be perfectly gamed.
+- **The schedule is discoverable:** a hidden `crontab -l` (or `ps`) shows something like `*/8 * * * * daemon --scan` (in pieces). A player who finds it can play the rhythm, which is skill expression and fits "the player discovers everything".
+- **Consequences:**
+  - Signals that are events today (`sudo`, denied writes, flagged changes) would become entries it reads at scan time (an `auth.log` it audits), not things it hears instantly.
+  - Proportionality at tripwire stages is on the *net* change since the last scan: 2 → 1e36 → 2 is zero. At audit stages it's the whole path.
+  - Its response must target the state as it is *at response time*. The player may have changed it again since.
+  - Time base: pieces, like ticks (pausing doesn't help you), presented in the fiction as a cron schedule.
+
+To decide: whether the stealth play (tripwire stages) is wanted; whether the schedule is discoverable; and the scan and response intervals.
+
 ---
 
 ## Proposed first PRs
@@ -336,6 +356,6 @@ Implementation notes: hardening level lives in file metadata (`FileMeta.attrs`, 
 3. `fs`: annotations rendering + size accounting.
 4. ✅ `persistence`: localStorage machine tier + run tier, versioned save. Plus the integrity layer detection needs: a baseline that rolls forward as the log is trimmed, `memory.verify()` / `check()` (replay and compare), `tamper` records, a run checksum, and incidents. Edited saves still load; the edit is recorded.
 5. `engine/score`: `Score` abstraction + number formatting (number-backed for now). Can come earlier; it's independent.
-6. `daemon`: telemetry + heat/suspicion + territory levels in metadata + `decide()` returning nothing yet. It watches, and does nothing yet.
+6. ✅ `daemon`: first slice. Heat / suspicion / **debt** (answer in proportion, then stop), stages advancing one per turn, log-scale signal weights, a bag of eight tricks with a no-repeat rule and silence, a phrase bank, annotations, piece-skew observation, machine-tier state, dev readout. See `src/daemon/AGENTS.md`. Territory hardening levels (§4.4) beyond claim → lock are still to come.
 7. Swap files, session key.
 8. Separate plan: multiplicative scoring (chips × mult), which is where the huge numbers actually come from.

@@ -4,6 +4,7 @@ import { byId } from './lib/dom';
 import { bus } from './core/events';
 import { memory } from './core/memory';
 import { Persistence } from './core/persistence';
+import { Daemon } from './daemon/daemon';
 import { loadProfile } from './core/profile';
 import { DEFAULT_PIECES } from './data/pieces';
 import { DEFAULT_RULES } from './data/rules';
@@ -15,6 +16,7 @@ import { bindViewport } from './render/viewport';
 import { NextRenderer } from './render/next-renderer';
 import { bindHud } from './render/hud';
 import { Backdrop } from './render/backdrop';
+import { bindDaemonReadout } from './render/daemon-readout';
 import { runIntro } from './render/intro';
 import { Transmission } from './render/transmission';
 import { session } from './terminal/session';
@@ -34,7 +36,10 @@ const backdrop = new Backdrop(byId<HTMLCanvasElement>('backdrop-sky'), byId<HTML
 // Saves load before anything reads memory: the board size comes from rules.js.
 const terminal = new Terminal();
 let game: Game;
+// The daemon exists before the save loads: if loading finds the save was edited, it must hear it.
+const daemon = new Daemon({ memory, handle: () => session.user });
 const persistence = new Persistence({
+    sections: { daemon: { get: () => daemon.snapshot(), set: saved => daemon.restore(saved) } },
     memory,
     run: { snapshot: () => game.snapshot(), restore: s => game.restore(s) },
     history: { get: () => terminal.getHistory(), set: lines => terminal.setHistory(lines) },
@@ -116,5 +121,6 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
     // Dev-only handle for poking at state from the browser console.
-    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session, persistence, backdrop } });
+    Object.assign(window, { bitcrash: { game, memory, terminal, bus, board, transmission, session, persistence, backdrop, daemon } });
+    bindDaemonReadout(daemon);
 }

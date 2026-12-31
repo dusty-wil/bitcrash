@@ -236,7 +236,7 @@ export class Game {
             return;
         }
         this.active = piece;
-        bus.emit('piece:spawned', { corrupted: piece.corrupted >= 0 });
+        bus.emit('piece:spawned', { name: piece.name, corrupted: piece.corrupted >= 0 });
     }
 
     private roll(): ActivePiece | null {

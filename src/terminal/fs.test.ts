@@ -50,3 +50,13 @@ describe('file text', () => {
         expect((globalThis as { pwned?: number }).pwned).toBeUndefined();
     });
 });
+
+describe('comments in file text', () => {
+    it('render above export default in the author\'s hand, and parsing ignores them', async () => {
+        const { DAEMON } = await import('../core/memory');
+        memory.annotate('rules.js', 'this is mine now.', DAEMON);
+        const text = fileText('rules.js');
+        expect(text.startsWith('/* this is mine now. */\nexport default {')).toBe(true);
+        expect(parseFileText(text)).toEqual(memory.read('rules.js'));
+    });
+});
